@@ -83,7 +83,7 @@ def main():
     torch.set_num_threads(1)
     config = runs.load_run(args.run)
     model = PPO.load(runs.find_checkpoint(args.run, args.checkpoint), device="cpu")
-    policy, std = policy_controller(model), model.policy.log_std.detach().exp().numpy()
+    policy = policy_controller(model)
     settings = merge(load_stage("stand"), {"episode_seconds": 5.0})
 
     def make_env():
@@ -94,9 +94,15 @@ def main():
     for name, angle in DIRECTIONS.items():
         for force in (3.0, 3.5, 4.0):
             rates = [recovery_rate(make_env, policy, force, angle, 10)]
-            rates += [recovery_rate(make_env, noisy_controller(policy, std, hold), force, angle,
-                                    args.trials) for hold in (1, 5)]
-            print(f"| {name} {force:g} N | " + " | ".join(f"{r:.0%}" for r in rates) + " |", flush=True)
+            torch.manual_seed(0)
+            rates.append(recovery_rate(make_env, policy_controller(model, noise=True), force, angle,
+                                       args.trials))
+            if not model.use_sde:   # state-dependent noise is already held
+                std = model.policy.log_std.detach().exp().numpy()
+                rates.append(recovery_rate(make_env, noisy_controller(policy, std, 5), force, angle,
+                                           args.trials))
+            print(f"| {name} {force:g} N | " + " | ".join(f"{r:.0%}" for r in rates)
+                  + (" | - |" if model.use_sde else " |"), flush=True)
 
     print("\n2. Anatomy of a recovery\n")
     env = make_env()

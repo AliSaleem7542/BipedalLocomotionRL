@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import psutil
+import torch
 from stable_baselines3.common.callbacks import BaseCallback
 
 from .. import runs
@@ -123,7 +124,7 @@ class RunCallback(BaseCallback):
             "cpu_percent": self.process.cpu_percent(),   # 100 = one full core
             "cpu_temperature": cpu_temperature(),
             "available_mib": psutil.virtual_memory().available / 2**20,
-            "action_std": float(self.model.policy.log_std.detach().exp().mean()),
+            "action_std": self._action_std(),
             "approx_kl": train.get("train/approx_kl", np.nan),
             "value_loss": train.get("train/value_loss", np.nan),
             "explained_variance": train.get("train/explained_variance", np.nan),
@@ -145,6 +146,13 @@ class RunCallback(BaseCallback):
             self._save()
         if step - self.last_eval >= self.ppo["eval_every"]:
             self._evaluate()
+
+    def _action_std(self):
+        """Exploration noise at states from the latest rollout (it may depend on the state)."""
+        obs = self.model.rollout_buffer.observations[::16].reshape(-1, *self.model.observation_space.shape)
+        with torch.no_grad():
+            distribution = self.model.policy.get_distribution(torch.as_tensor(obs))
+        return float(distribution.distribution.stddev.mean())
 
     def _save(self):
         step = self.model.num_timesteps

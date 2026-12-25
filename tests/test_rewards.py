@@ -14,7 +14,7 @@ def state(**changes):
     """Ideal standing at zero command, changed as requested."""
     ideal = StepState(
         command=0.0, velocity=np.zeros(2), angular_velocity=np.zeros(3),
-        gravity_dir=np.array([0, 0, -1.0]), height_error=0.0,
+        gravity_dir=np.array([0, 0, -1.0]), height_error=0.0, capture_offset=0.0,
         foot_contact=np.array([True, True]), foot_speed=np.zeros(2), support_time=1.0,
         mean_power=0.0, mean_square_torque=0.0, action=np.zeros(6),
         previous_action=np.zeros(6), joint_limit_excess=0.0, fallen=False)
@@ -31,7 +31,7 @@ def total(weights=WALK["weights"], **changes):
 
 def test_ideal_standing_values():
     t = terms()
-    ones = {"alive", "upright", "height", "forward_velocity"}
+    ones = {"alive", "upright", "height", "forward_velocity", "capture_point"}
     assert {k for k, v in t.items() if v == 1.0} == ones
     assert all(v == 0.0 for k, v in t.items() if k not in ones)
 
@@ -39,6 +39,7 @@ def test_ideal_standing_values():
 @pytest.mark.parametrize("changes, name, value", [
     ({"gravity_dir": np.array([0.2236, 0, -0.9747])}, "upright", np.exp(-1)),
     ({"height_error": -0.02}, "height", np.exp(-1)),
+    ({"capture_offset": 0.06}, "capture_point", np.exp(-1)),
     ({"command": 0.2, "velocity": np.array([0.1, 0])}, "forward_velocity", np.exp(-1)),
     ({"command": 0.2, "velocity": np.array([0.3, 0])}, "forward_velocity", np.exp(-1)),
     ({"velocity": np.array([0, -0.3])}, "lateral_velocity", 0.09),
@@ -81,7 +82,8 @@ def test_weighting_scales_rates_by_time_but_not_the_fall():
 def test_every_stage_weights_every_term_with_the_right_sign(stage):
     weights = load_stage(stage)["reward"]["weights"]
     assert set(weights) == set(terms())
-    rewards = {"alive", "upright", "height", "forward_velocity", "single_support"}
+    rewards = {"alive", "upright", "height", "forward_velocity", "single_support",
+               "capture_point"}
     for name, weight in weights.items():
         assert weight >= 0 if name in rewards else weight < 0, name
 
@@ -104,3 +106,10 @@ def test_config_typos_are_rejected():
         merge({"a": {"b": 1}}, {"a": {"c": 2}})
     with pytest.raises(ValueError):
         load_stage("no_such_stage")
+
+
+def test_capture_variant_differs_from_balance_only_in_its_reward_term():
+    plain, variant = load_stage("balance"), load_stage("balance_capture")
+    assert plain["reward"]["weights"].pop("capture_point") == 0
+    assert variant["reward"]["weights"].pop("capture_point") == 1
+    assert plain == variant

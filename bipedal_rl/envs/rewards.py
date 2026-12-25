@@ -4,7 +4,7 @@
 weights. No term refers to a reference motion or to time-dependent joint angles.
 
     upright posture    upright
-    balance            alive, height, tilt_rate
+    balance            alive, height, tilt_rate, capture_point
     forward velocity   forward_velocity, lateral_velocity, yaw_rate
     stepping           single_support, foot_slip
     energy usage       energy, torque
@@ -25,6 +25,7 @@ class StepState:
     angular_velocity: np.ndarray  # torso frame, rad/s
     gravity_dir: np.ndarray       # unit vector, torso frame
     height_error: float           # torso height minus nominal, m
+    capture_offset: float         # m, see Biped.capture_offset
     foot_contact: np.ndarray      # (left, right) booleans
     foot_speed: np.ndarray        # (left, right) horizontal speed, m/s
     support_time: float           # s since the contact pattern last changed
@@ -51,6 +52,9 @@ def reward_terms(s: StepState, tolerance: dict) -> dict[str, float]:
         "upright": _closeness(math.hypot(gx, gy), tolerance["upright"]),
         "height": _closeness(s.height_error, tolerance["height"]),
         "tilt_rate": wx * wx + wy * wy,
+        # Pays for having the feet under the point where the robot is about to
+        # fall, so a useful step is rewarded while it happens.
+        "capture_point": _closeness(s.capture_offset, tolerance["capture"]),
         "forward_velocity": _closeness(s.velocity[0] - s.command, tolerance["velocity"]),
         "lateral_velocity": s.velocity[1] ** 2,
         "yaw_rate": wz * wz,

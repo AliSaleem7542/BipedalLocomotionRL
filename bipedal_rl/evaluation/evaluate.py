@@ -28,7 +28,16 @@ def random_controller(seed=0):
 
 def policy_controller(model, noise=False):
     """The network's mean action, optionally with its exploration noise."""
-    return lambda obs, n: model.predict(obs, deterministic=not noise)[0]
+    calls = 0
+
+    def controller(obs, n):
+        nonlocal calls
+        if noise and model.use_sde and calls % model.sde_sample_freq == 0:
+            model.policy.reset_noise(len(obs))   # persistent noise, renewed as in training
+        calls += 1
+        return model.predict(obs, deterministic=not noise)[0]
+
+    return controller
 
 
 def frozen_controller(model, config, episodes=5, first_seed=39_900):

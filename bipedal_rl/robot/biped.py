@@ -160,6 +160,20 @@ class Biped:
             speeds[i] = np.hypot(v[3], v[4])
         return speeds
 
+    def capture_offset(self):
+        """Horizontal distance (m) from the capture point to the midpoint of the feet.
+
+        The capture point, com + velocity * sqrt(height / g), is where a foot must
+        be placed for the robot to come to rest (linear inverted pendulum).
+        """
+        m, d = self.model, self.data
+        mujoco.mj_subtreeVel(m, d)
+        com = d.subtree_com[self._torso]
+        fall_time = np.sqrt(max(com[2], 0.0) / self.cfg["physics"]["gravity"])
+        point = com[:2] + d.subtree_linvel[self._torso, :2] * fall_time
+        feet = d.geom_xpos[list(self._feet), :2].mean(axis=0)
+        return float(np.hypot(*(point - feet)))
+
     def lowest_foot_point(self):
         """Height of the lowest foot corner above the floor."""
         d, m = self.data, self.model

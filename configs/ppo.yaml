@@ -13,6 +13,11 @@ entropy_coef: 0.0
 hidden_layers: [128, 128]    # separate actor and critic networks of this size
 log_std_init: -1.0           # exploration noise std of about 0.37
 
+sde:                         # state-dependent exploration (train.py --sde)
+  enabled: false             # noise that persists, instead of new noise every step
+  hold_steps: 5              # 0.1 s
+  log_std_init: -2.15        # measured: same initial action std (0.37) as the plain noise
+
 checkpoint_every: 100_000    # steps; the last state is always saved as well
 keep_checkpoints: 3          # newest ones; step 0 and the best are always kept
 eval_every: 50_000           # steps; step 0 is evaluated too, as the reference

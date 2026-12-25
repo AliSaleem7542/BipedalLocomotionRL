@@ -156,6 +156,7 @@ class BipedEnv(gym.Env):
             angular_velocity=robot.torso_velocity[1],
             gravity_dir=robot.gravity_dir,
             height_error=robot.torso_height - robot.nominal_height,
+            capture_offset=robot.capture_offset(),
             foot_contact=self._contact,
             foot_speed=robot.foot_speeds(),
             support_time=self._support_time,

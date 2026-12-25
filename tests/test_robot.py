@@ -315,3 +315,11 @@ def test_torso_velocity_is_in_the_torso_frame(biped):
     linear, angular = biped.torso_velocity
     assert linear == pytest.approx([0.5, 0, 0], abs=1e-9)
     assert angular == pytest.approx([0, 0, 0], abs=1e-9)
+
+
+def test_capture_offset_follows_the_pendulum_formula(robot):
+    still = robot.capture_offset()
+    assert still < 0.005                       # balanced over the feet
+    robot.reset(velocity=(0.4, 0.0))
+    fall_time = math.sqrt(robot.center_of_mass[2] / 9.81)
+    assert robot.capture_offset() == pytest.approx(0.4 * fall_time, abs=0.005)

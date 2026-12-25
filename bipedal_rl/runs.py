@@ -17,10 +17,11 @@ import subprocess
 from importlib.metadata import version
 from pathlib import Path
 
+import yaml
 from stable_baselines3 import PPO
 
 from .envs import BipedEnv
-from .envs.config import load_stage
+from .envs.config import CONFIG_DIR, load_stage, merge
 from .robot import load_config
 from .robot.build_model import build_xml
 
@@ -50,7 +51,12 @@ def create_run(folder: Path, stage: str, ppo: dict, seed: int, *, hip_roll=None,
 
 
 def load_run(folder: Path) -> dict:
-    return json.loads((folder / "config.json").read_text())
+    """The saved configuration. Settings added to the project since then get their
+    defaults, which leave older runs unchanged."""
+    config = json.loads((folder / "config.json").read_text())
+    for key, file in (("env", "env.yaml"), ("ppo", "ppo.yaml")):
+        config[key] = merge(yaml.safe_load((CONFIG_DIR / file).read_text()), config[key])
+    return config
 
 
 def make_env(config: dict, stage: str | None = None) -> BipedEnv:

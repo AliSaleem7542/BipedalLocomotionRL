@@ -32,13 +32,15 @@ def _vec_env(config):
 
 def new_model(config) -> PPO:
     p = config["ppo"]
-    layers = list(p["hidden_layers"])
+    layers, sde = list(p["hidden_layers"]), p["sde"]
     return PPO(
         "MlpPolicy", _vec_env(config), device="cpu", seed=config["seed"],
         n_steps=p["steps_per_env"], batch_size=p["minibatch"], n_epochs=p["epochs"],
         learning_rate=p["learning_rate"], target_kl=p["target_kl"], gamma=p["gamma"],
         gae_lambda=p["gae_lambda"], clip_range=p["clip_range"], ent_coef=p["entropy_coef"],
-        policy_kwargs={"net_arch": {"pi": layers, "vf": layers}, "log_std_init": p["log_std_init"]})
+        use_sde=sde["enabled"], sde_sample_freq=sde["hold_steps"] if sde["enabled"] else -1,
+        policy_kwargs={"net_arch": {"pi": layers, "vf": layers},
+                       "log_std_init": sde["log_std_init"] if sde["enabled"] else p["log_std_init"]})
 
 
 def resume_model(folder: Path, config) -> PPO:
@@ -86,11 +88,12 @@ def main():
     new.add_argument("--name", help="run folder name (default: stage and time)")
     new.add_argument("--seed", type=int, default=0)
     new.add_argument("--hip-roll", action="store_true", help="8-joint robot")
+    new.add_argument("--sde", action="store_true", help="exploration noise that persists for 0.1 s")
     new.add_argument("--planar", action="store_true", help="sideways motion locked")
     args = parser.parse_args()
 
     if args.resume:
-        if args.stage or args.name or args.hip_roll or args.planar or args.seed:
+        if args.stage or args.name or args.hip_roll or args.planar or args.seed or args.sde:
             parser.error("--resume keeps the run's own settings; give only --steps")
         folder, config = args.resume, runs.load_run(args.resume)
     else:
@@ -99,7 +102,8 @@ def main():
         folder = runs.RUNS_DIR / (args.name or f"{args.stage}_{time.strftime('%Y%m%d_%H%M%S')}")
         if folder.exists():
             parser.error(f"{folder} already exists; choose another --name or use --resume")
-        config = runs.create_run(folder, args.stage, load_ppo_config(), args.seed,
+        ppo = load_ppo_config(sde={"enabled": args.sde})
+        config = runs.create_run(folder, args.stage, ppo, args.seed,
                                  hip_roll=args.hip_roll, planar=args.planar)
     print(f"run {folder}  stage {config['stage']}  {config['ppo']['envs']} environments")
     train(folder, config, args.steps, resume=bool(args.resume))

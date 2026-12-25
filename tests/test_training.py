@@ -231,3 +231,57 @@ def test_evaluation_metrics():
     assert [r["seed"] for r in results] == [10_000, 10_001, 10_002]
     s = summarize(results)
     assert s["survival"] == 1.0 and s["seconds"] == pytest.approx(10) and s["falls"] == {}
+
+
+def test_persistent_exploration_trains_saves_and_resumes(tmp_path):
+    folder = tmp_path / "sde"
+    ppo = load_ppo_config(**TINY, sde={"enabled": True})
+    config = runs.create_run(folder, "balance_capture", ppo, seed=0)
+    model = train(folder, config, 512)
+    assert model.use_sde and model.sde_sample_freq == 5
+    restored = resume_model(folder, runs.load_run(folder))
+    assert restored.use_sde and np.array_equal(weights(restored), weights(model))
+
+    # With noise, actions keep the same offset for 5 steps; then it changes.
+    controller, obs = policy_controller(restored, noise=True), np.full((1, 30), 0.2, np.float32)
+    actions = [controller(obs, 6) for _ in range(6)]
+    assert all(np.array_equal(actions[0], a) for a in actions[1:5])
+    assert not np.array_equal(actions[0], actions[5])
+
+
+def test_runs_saved_before_a_setting_existed_still_load(tmp_path):
+    folder = tmp_path / "old"
+    config = runs.create_run(folder, "balance", load_ppo_config(**TINY), seed=0)
+    del config["env"]["reward"]["weights"]["capture_point"], config["ppo"]["sde"]
+    (folder / "config.json").write_text(json.dumps(config))
+    loaded = runs.load_run(folder)
+    assert loaded["env"]["reward"]["weights"]["capture_point"] == 0
+    assert loaded["ppo"]["sde"]["enabled"] is False
+    runs.make_env(loaded).reset(seed=0)
+
+
+def test_both_exploration_methods_start_with_the_same_noise_level():
+    from bipedal_rl.envs.config import load_stage
+    from bipedal_rl.robot import load_config
+    from bipedal_rl.training.train import new_model
+
+    levels = []
+    for enabled in (False, True):
+        model = new_model({"env": load_stage("balance"), "robot": load_config(), "seed": 0,
+                           "ppo": load_ppo_config(sde={"enabled": enabled})})
+        env = model.get_env()
+        obs, rng = [env.reset()], np.random.default_rng(0)
+        for _ in range(100):
+            obs.append(env.step(rng.uniform(-0.4, 0.4, (4, 6)))[0])
+        with torch.no_grad():
+            distribution = model.policy.get_distribution(torch.as_tensor(np.concatenate(obs)))
+        levels.append(float(distribution.distribution.stddev.mean()))
+    assert levels[0] == pytest.approx(levels[1], rel=0.05)
+
+
+def test_sign_test():
+    from bipedal_rl.evaluation.compare import sign_test
+
+    assert sign_test(11, 4) == pytest.approx(0.1185, abs=1e-3)
+    assert sign_test(9, 0) == pytest.approx(0.0039, abs=1e-4)
+    assert sign_test(0, 0) == 1.0
