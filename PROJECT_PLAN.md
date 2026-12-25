@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4 awaits approval.
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4 in progress (250k balance trial done, balance not yet learned).
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -180,7 +180,8 @@ BipedalRL/
 │   │   └── callbacks.py         # logging, checkpoints, periodic evaluation
 │   ├── evaluation/
 │   │   ├── evaluate.py          # trained policy against baselines
-│   │   └── plots.py             # (M7)
+│   │   ├── push_test.py         # controlled pushes, frozen-pose control
+│   │   └── plots.py             # learning curves, push recovery
 │   └── runs.py                  # run folders: settings, checkpoints, hashes
 ├── simulator/
 │   ├── server.py
@@ -347,6 +348,37 @@ Details that matter:
 - **Smoothness penalties rise late**, after stepping appears.
 - **Promotion depends on measured results**, not on step count.
 - **Ablation:** also train walking from scratch. This tests whether the curriculum really helps and gives the report a real experiment.
+
+### 7.4 M4 trial: 250k steps of balance
+
+Run `balance_250k`: 253,952 steps, seed 0, pushes of 2–6 N. 91.8 s including evaluations; 3,418 steps/s while training; peak memory 421 MiB; no swap; at most 66 °C.
+
+| 100 unseen episodes, no noise | Survival | Episode | Reward |
+|---|---|---|---|
+| Trained policy | 13% | 5.48 s | 13.79 |
+| Untrained network = zero action | 11% | 5.26 s | 12.89 |
+
+| Controlled pushes recovered (280 trials) | All | 2 N | 3 N | 4 N | 5–8 N |
+|---|---|---|---|---|---|
+| Trained policy | 33% | 100% | 75% | **57%** | 0% |
+| Frozen pose (its average action, no sensing) | 27% | 100% | 75% | 12% | 0% |
+| Zero action | 29% | 100% | 88% | 12% | 0% |
+
+- **It reacts, a little.** On identical trials the policy recovered 19 pushes that its frozen pose did not, and lost 1. The gain is real for this policy but confined to 4 N, and comes from one training seed.
+- **It is also worse somewhere:** it fails all 3 N forward pushes, which zero action survives.
+- **It has not learned balance.** Survival is at the untrained level. Training reward rose from 0.2 to ~7.3 by 100k steps, then flattened (7.3 ± 0.2, then 7.8 ± 0.2 for the last two thirds). Most of that rise is the policy coping with its own exploration noise.
+
+**What is physically possible** (`scripts/push_feasibility.py`, a search that knows each push in advance; same result for 6 and 8 joints):
+
+| Push | Forward | Diagonal front | Sideways | Diagonal back | Backward |
+|---|---|---|---|---|---|
+| 3–4 N | possible | possible | possible | possible | possible |
+| 5 N | possible | possible | not found | possible | possible |
+| 6 N | possible | not found | not found | not found | uncertain |
+
+So the S1 range of 2–6 N includes pushes that probably nothing can survive, mixed with recoverable ones the policy has not learned. The ≥ 90% survival target is not realistic for that range.
+
+**Proposal:** do not extend this setup to 2 M steps. Lower the pushes to 1–4 N, train 500k steps (~3 min), and continue only if the policy beats both the frozen pose and zero action at 3–4 N. Then raise the force in stages and confirm with 3 seeds.
 
 ---
 
