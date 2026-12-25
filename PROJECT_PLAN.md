@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11).
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13).
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -602,6 +602,36 @@ Best checkpoint at 0 / 0.05 / 0.10 / 0.15 / 0.20 m/s commanded: 0.00 / 0.06 / 0.
 - **One other setting differs:** exploration noise stays at the starting policy's level. Resetting it upwards, as in the first trial, would halve this gait's survival under noise (50% to 27%).
 - **Also compared:** the share of foot movement that is sliding (41% in 7.11, `scripts/gait_report.py`), and speed error.
 - Rewards of the two trials are not comparable, because the reward changed.
+
+### 7.13 M5: second walking trial, results
+
+`walk_trial2_500k`: 499,712 steps in 11.7 min including evaluations, 54–57 °C, no pauses or throttling, peak memory 423 MiB. The best checkpoint is also the last one.
+
+| 200 unseen episodes at 0.10 m/s, no noise | Trial 2 | Trial 1 | Standing still | Pass mark |
+|---|---|---|---|---|
+| Survived 10 s | 98.5% | 100% | 100% | ≥ 80%: **pass** |
+| Speed (m/s) | 0.103 | 0.142 | 0.000 | ≥ 0.05: **pass** |
+| Forward steps per 10 s | 52.0 | 42.8 | 0 | ≥ 5: **pass** |
+| Steps that alternate | 84% | 57% | – | ≥ 80%: **pass** |
+| Feet movement that is sliding (20 episodes) | 26% | 41% | – | |
+| Step length (cm) | 3.2 | 3.6 | – | |
+| Distance in the starting direction (m) | 0.79 | 1.37 | 0.00 | |
+| Turned in 10 s | 56° | 14° | 1° | |
+| Mean tilt | 4.7° | 2.4° | 0.8° | |
+
+| No noise | Trial 2 | Trial 1 | Standing still |
+|---|---|---|---|
+| Survived 20 s at 0.10 m/s (100 episodes) | 97% | 100% | – |
+| Survived 10 s at 0.12 / 0.15 m/s (100 episodes) | 96 / 45% | 95 / 96% | – |
+| Pushes recovered while told to walk: 1 / 2 / 3 N | 95 / 98 / 68% | 100 / 95 / 68% | 100 / 100 / 88% |
+| Balance task (1–4 N pushes) survived | 88% | 95.5% | 69.5% |
+
+- **All S2 pass marks are met**, and each reward change did what it was meant to: less sliding, the commanded speed, and mostly alternating steps.
+- **It veers left:** in 95% of episodes, by 55° on average in 10 s. Trial 1 turned less and in either direction. The only turning penalty is on the squared turning speed; a slow, steady turn costs almost nothing.
+- **It falls when told to go faster than it was trained for:** 45% survive at 0.15 m/s, none of 40 episodes at 0.20 m/s. Training used at most 0.10 m/s, because the curriculum stayed at level 1: alternation was 79% at the last promotion test, just under the 80% required.
+- **Recovery while walking did not improve**, and the balance task got somewhat worse (88% against 95.5%). This run had no pushes in training either.
+- **Training was unstable at first:** noise-free survival was 0% from 57k to 172k steps, then recovered to 100% by 401k. Results were still improving when training stopped.
+- **Limits:** one training seed, flat floor. Most, but not all, sliding is gone.
 
 ---
 

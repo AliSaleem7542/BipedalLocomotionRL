@@ -46,7 +46,7 @@ for episode in range(args.episodes):
         obs, _, fell, ended, info = env.step(model.predict(obs, deterministic=True)[0])
         done = fell or ended
         gait.observe(env, info)
-        moved = (gait.positions - before) @ gait.heading
+        moved = (gait.positions - before) @ gait.end_heading   # it may turn while walking
         contacts.append(info["foot_contact"])
         travel += moved
         sliding += moved * info["foot_contact"]
