@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13).
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13). The third walks nearly straight with 98% alternating steps up to 0.15 m/s, but lost part of the standing balance (Section 7.15). One seed so far.
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -642,6 +642,37 @@ Best checkpoint at 0 / 0.05 / 0.10 / 0.15 / 0.20 m/s commanded: 0.00 / 0.06 / 0.
 - **A limit to expect:** the robot cannot know its direction after a push has turned it, so it can learn not to veer, but not to return to its course.
 
 **Pass marks:** the four S2 marks of 7.10, plus an average turn of ≤ 20° in 10 s (56° in 7.13, 14° in 7.11). Also reported: the curriculum level reached, survival at 0.12 and 0.15 m/s, 20 s walks, pushes, and the balance task.
+
+### 7.15 M5: third walking trial, results
+
+`walk_trial3_500k`: 499,712 steps in 12.9 min including evaluations, 54–56 °C, no pauses or throttling, peak memory 430 MiB. The best checkpoint is also the last one. The curriculum reached level 2 at 287k steps and level 3 at 344k, and passed level 3's own test from 401k on.
+
+| 200 unseen episodes at 0.10 m/s, no noise | Trial 3 | Trial 2 | Trial 1 | Standing still | Pass mark |
+|---|---|---|---|---|---|
+| Survived 10 s | 100% | 98.5% | 100% | 100% | ≥ 80%: **pass** |
+| Speed (m/s) | 0.083 | 0.103 | 0.142 | 0.000 | ≥ 0.05: **pass** |
+| Forward steps per 10 s | 65.6 | 52.0 | 42.8 | 0 | ≥ 5: **pass** |
+| Steps that alternate | 98% | 84% | 57% | – | ≥ 80%: **pass** |
+| Turned in 10 s | 16° | 56° | 14° | 1° | ≤ 20°: **pass** |
+| Feet movement that is sliding (20 episodes) | 3% | 26% | 41% | – | |
+| Drift sideways (m) | 0.08 | 0.48 | 0.23 | 0.00 | |
+| Step length (cm) | 2.4 | 3.2 | 3.6 | – | |
+
+| No noise | Trial 3 | Trial 2 | Trial 1 | Standing still |
+|---|---|---|---|---|
+| Survived 20 s at 0.10 m/s (100 episodes) | 100% | 97% | 100% | – |
+| Survived 10 s at 0.12 / 0.15 m/s (100 episodes) | 100 / 100% | 96 / 45% | 95 / 96% | – |
+| Survived 10 s at 0.20 m/s (40 episodes) | 52% | 0% | 92% | – |
+| Pushes recovered while told to walk: 1 / 2 / 3 N | 100 / 98 / 85% | 95 / 98 / 68% | 100 / 95 / 68% | 100 / 100 / 88% |
+| Balance task (1–4 N pushes) survived | **57%** | 88% | 95.5% | 69.5% |
+
+Commanded 0 / 0.05 / 0.10 / 0.15 / 0.20 m/s, it walks at 0.00 / 0.02 / 0.08 / 0.15 / 0.21 m/s.
+
+- **This is a regular walk:** left and right alternate almost without exception, the feet hardly slide, and it recovers from pushes about as well as a robot that only stands (94% against 96% of 120 trials).
+- **It veers much less.** A bias of 16° to the right in 10 s remains.
+- **Strong pushes while standing got worse:** the balance task is now below holding still. Undisturbed standing and 1–2 N pushes are unaffected; at 3–4 N it often falls to pushes from the front (backward and diagonally backward: 45–50% over all forces, starting balance policy 80–100%). Likely cause: walking training never uses pushes above 2 N, and only 10–20% of episodes are standing, so the skill is overwritten.
+- **Slow commands are undershot** (0.02 at 0.05 m/s, 0.083 at 0.10 m/s), and 0.20 m/s is beyond the trained range.
+- **Limits:** one training seed, flat floor.
 
 ---
 
