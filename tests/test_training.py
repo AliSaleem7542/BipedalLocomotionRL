@@ -358,6 +358,26 @@ def test_stopping_saves_and_early_stopping_works(tmp_path):
     assert float(log[0]["holding_still/forward_4N"]) == 0 and int(log[0]["steps"]) == 0
 
 
+def test_resuming_keeps_the_early_stopping_standard(tmp_path):
+    """Progress is judged against the whole run, not only since the last resume."""
+    folder = tmp_path / "standard"
+    ppo = load_ppo_config(**TINY, early_stopping={"patience": 1024, "min_survival_gain": 2.0})
+    config = runs.create_run(folder, "balance", ppo, seed=0)
+    train(folder, config, 512)
+    for name, column in (("evaluations.csv", "survival"), ("push_validation.csv", "policy/forward_3N")):
+        data = rows(folder / name)
+        assert [int(r["steps"]) for r in data] == [0, 512]
+        # Pretend that the best result so far came at step 0.
+        data[0][column], data[1][column] = "1.0", "0.0"
+        (folder / name).unlink()
+        log = CsvLog(folder / name, 512)
+        for r in data:
+            log.write(r)
+    model = train(folder, runs.load_run(folder), 20_000, resume=True)
+    assert model.num_timesteps == 1024 + 4   # stopped by the evaluation at 1024
+    assert [int(r["steps"]) for r in rows(folder / "evaluations.csv")][:3] == [0, 512, 1024]
+
+
 def test_continuing_in_a_copy_leaves_the_original_untouched(run, tmp_path, monkeypatch):
     folder, _, _ = run
     monkeypatch.setattr(runs, "RUNS_DIR", tmp_path)

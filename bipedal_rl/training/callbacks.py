@@ -73,6 +73,7 @@ class RunCallback(BaseCallback):
         self.holding_still = push_test(self.config, {"zero": zero_controller}, **STRONG_PUSHES)["zero"]
         self.best_survival = self.best_recovery = -np.inf
         self.last_progress = step
+        validated = self._replay_validation()
         self.last_save = self.last_eval = step
         self.best = -np.inf
         if self.evaluations.path.exists():
@@ -84,7 +85,7 @@ class RunCallback(BaseCallback):
         if step == 0:
             self._save()
             self._evaluate()
-        elif self.ppo["early_stopping"]["patience"]:
+        elif self.ppo["early_stopping"]["patience"] and step not in validated:
             self._evaluate()   # the reference that further training must beat
 
     def _on_rollout_start(self):
@@ -210,13 +211,31 @@ class RunCallback(BaseCallback):
         self.push_log.write(row)
         print(f"{step:>10,} steps  3/3.5/4 N pushes, no noise: " + ", ".join(text), flush=True)
 
-        # Progress: clearly better survival, or more recovered strong pushes.
+        self._judge_progress(step, summary["survival"], float(recovered.mean()))
         rule = self.ppo["early_stopping"]
-        recovery = float(recovered.mean())
-        if (summary["survival"] >= self.best_survival + rule["min_survival_gain"]
-                or recovery > self.best_recovery):
-            self.last_progress = step
-        self.best_survival = max(self.best_survival, summary["survival"])
-        self.best_recovery = max(self.best_recovery, recovery)
         if rule["patience"] and step - self.last_progress >= rule["patience"]:
             self.stop_reason = f"no validation progress for {step - self.last_progress:,} steps"
+
+    def _judge_progress(self, step, survival, recovery):
+        """Progress means clearly better survival, or more recovered strong pushes."""
+        gain = self.ppo["early_stopping"]["min_survival_gain"]
+        if survival >= self.best_survival + gain or recovery > self.best_recovery + 1e-9:
+            self.last_progress = step
+        self.best_survival = max(self.best_survival, survival)
+        self.best_recovery = max(self.best_recovery, recovery)
+
+    def _replay_validation(self) -> set[int]:
+        """Restore the early-stopping state from the logs, so that resuming does
+        not reset the standard that training has to beat. Returns the steps found."""
+        if not (self.evaluations.path.exists() and self.push_log.path.exists()):
+            return set()
+        with self.evaluations.path.open(newline="") as f:
+            survival = {int(r["steps"]): float(r["survival"]) for r in csv.DictReader(f)}
+        with self.push_log.path.open(newline="") as f:
+            recovery = {int(r["steps"]): np.mean([float(v) for k, v in r.items()
+                                                  if k.startswith("policy/")])
+                        for r in csv.DictReader(f)}
+        steps = sorted(survival.keys() & recovery.keys())
+        for step in steps:
+            self._judge_progress(step, survival[step], float(recovery[step]))
+        return set(steps)
