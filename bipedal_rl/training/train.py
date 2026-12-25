@@ -161,13 +161,14 @@ def main():
     new.add_argument("--sde", action="store_true", help="exploration noise that persists for 0.1 s")
     new.add_argument("--init-from", type=Path, metavar="RUN", help="start from this run's policy")
     new.add_argument("--init-checkpoint", default="best", help="best (default), latest or a step")
+    new.add_argument("--start-level", type=int, help="curriculum level to start with (default 1)")
     new.add_argument("--settings", type=Path, help="YAML file with changes to configs/ppo.yaml")
     new.add_argument("--planar", action="store_true", help="sideways motion locked")
     args = parser.parse_args()
 
     if args.resume:
         if (args.stage or args.name or args.hip_roll or args.planar or args.seed or args.sde
-                or args.init_from or args.settings):
+                or args.init_from or args.settings or args.start_level):
             parser.error("--resume keeps the run's own settings; it cannot be combined with new-run options")
         folder = args.resume
         if args.copy_to:
@@ -191,6 +192,11 @@ def main():
                     "sha256": runs.file_hash(checkpoint)}
         config = runs.create_run(folder, args.stage, ppo, args.seed,
                                  hip_roll=args.hip_roll, planar=args.planar)
+        if args.start_level:
+            count = len(config["env"]["curriculum"]["levels"])
+            if not 1 <= args.start_level <= count:
+                parser.error(f"--start-level must be between 1 and {count} for this stage")
+            config["env"]["curriculum"]["start_level"] = args.start_level
         if init:
             if config["robot"] != source["robot"]:
                 parser.error("the starting policy was trained on a different robot")

@@ -195,11 +195,11 @@ class RunCallback(BaseCallback):
     def _start_curriculum(self, step):
         self.curriculum = self.config["env"]["curriculum"]
         self.level_log = CsvLog(self.folder / "curriculum.csv", step)
-        self.level = 0
+        self.level = self.curriculum["start_level"] - 1
         if self.level_log.path.exists():
             with self.level_log.path.open(newline="") as f:
                 promoted = [r["promoted"] == "True" for r in csv.DictReader(f)]
-            self.level = sum(promoted)
+            self.level += sum(promoted)
         if self.curriculum["levels"]:
             self.training_env.env_method("set_level", self.curriculum["levels"][self.level])
 

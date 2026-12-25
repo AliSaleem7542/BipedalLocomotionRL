@@ -56,8 +56,10 @@ def reward_terms(s: StepState, tolerance: dict) -> dict[str, float]:
         "height": _closeness(s.height_error, tolerance["height"]),
         "tilt_rate": wx * wx + wy * wy,
         # Pays for having the feet under the point where the robot is about to
-        # fall, so a useful step is rewarded while it happens.
-        "capture_point": _closeness(s.capture_offset, tolerance["capture"]),
+        # fall, so a useful step is rewarded while it happens. Only when told to
+        # stand: walking needs the body to move ahead of the feet.
+        "capture_point": (_closeness(s.capture_offset, tolerance["capture"])
+                          if s.command == 0 else 0.0),
         "forward_velocity": _closeness(s.velocity[0] - s.command, tolerance["velocity"]),
         # Share of the commanded speed. Unlike forward_velocity, it pays nothing for
         # standing still, however slow the command, and nothing extra for rushing.

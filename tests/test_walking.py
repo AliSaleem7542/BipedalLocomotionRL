@@ -194,3 +194,15 @@ def test_best_checkpoint_is_chosen_on_the_hardest_level(warm, monkeypatch):
     train(folder, config, 1024)
     best = PPO.load(runs.find_checkpoint(folder, "best"), device="cpu")
     assert best.num_timesteps == 512
+
+
+def test_training_can_start_at_a_later_level(warm):
+    _, folder, config = warm
+    config["env"]["curriculum"]["start_level"] = 4
+    model = train(folder, config, 512)
+    with (folder / "curriculum.csv").open(newline="") as f:
+        assert {r["level"] for r in csv.DictReader(f)} == {"4"}
+    callback = callbacks.RunCallback(folder, config)
+    callback.init_callback(resume_model(folder, config))
+    callback._start_curriculum(model.num_timesteps)
+    assert callback.level == 3

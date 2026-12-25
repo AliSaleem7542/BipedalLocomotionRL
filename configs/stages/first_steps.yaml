@@ -6,7 +6,10 @@ reward:
   # Changed after the first trial, whose gait slid, rushed and repeated the same foot:
   # speed_match replaces progress, single_support was 0.5, foot_slip was -0.1.
   # heading_drift was added after the second trial, whose gait veered left.
-  weights: {forward_velocity: 1.0, speed_match: 1.5, upright: 0.5, height: 0.2, single_support: 1.5, foot_slip: -10.0, heading_drift: -4.0, action_change: -0.01}
+  # capture_point (standing only) was added after the fourth, which stood leaning back:
+  # with this tolerance its stance earns 43%, that of the balance policy 97%.
+  tolerance: {capture: 0.02}
+  weights: {capture_point: 1.0, forward_velocity: 1.0, speed_match: 1.5, upright: 0.5, height: 0.2, single_support: 1.5, foot_slip: -10.0, heading_drift: -4.0, action_change: -0.01}
 curriculum:
   levels:
     # Find out how to step forward.
@@ -17,7 +20,7 @@ curriculum:
     # Faster, with stronger pushes.
     - command: {speed: [0.10, 0.15], stand_probability: 0.1}
       push: {force: [1.0, 2.0]}
-    # Up to twice the first speed. More standing episodes and stronger pushes, because
+    # All speeds, slow ones included so that they are not forgotten. More standing episodes and stronger pushes, because
     # the third trial lost part of its standing balance against pushes above 2 N.
-    - command: {speed: [0.10, 0.20], stand_probability: 0.25}
+    - command: {speed: [0.05, 0.20], stand_probability: 0.25}
       push: {force: [1.0, 3.0]}

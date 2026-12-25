@@ -725,6 +725,17 @@ The walking criteria of Section 9 (20 s at 0.20 m/s) are reported as well.
   No reward term asks for a centred stance, and only ~2% of level-4 pushes are strong, roughly backward and given while standing, so the training rarely meets this case. The link is a correlation; it has not been tested by changing the stance alone.
 - **Limits:** one training seed, flat floor.
 
+### 7.18 M5: fifth walking trial, set up before training
+
+`walk_trial5_500k`: one seed, 499,712 steps, starting from the best checkpoint of 7.17 (sha256 `398fa8759de5`). Two changes:
+
+1. **Centred stance:** the existing `capture_point` term with weight 1 and a tolerance of 20 mm, now paid only when the command is 0. The leaning stance of trial 4 earns 43% of it, that of the original balance policy 97%.
+2. **Level 4 covers 0.05–0.20 m/s** instead of 0.10–0.20.
+
+The run starts directly at level 4 (`--start-level 4`). Trial 4's policy would narrowly fail level 1 (78.5% alternating steps, 80% needed) and could then spend the run without strong pushes.
+
+**Targets:** the four of 7.16, the walking criteria of Section 9, and ≥ 80% of 2 and 3 N backward pushes recovered while standing (0% in 7.17). The method is frozen after this trial, whatever the result, and then repeated with two more seeds.
+
 ---
 
 ## 8. Interactive simulator

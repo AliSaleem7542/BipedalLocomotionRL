@@ -40,6 +40,7 @@ def test_ideal_standing_values():
     ({"gravity_dir": np.array([0.2236, 0, -0.9747])}, "upright", np.exp(-1)),
     ({"height_error": -0.02}, "height", np.exp(-1)),
     ({"capture_offset": 0.06}, "capture_point", np.exp(-1)),
+    ({"capture_offset": 0.0, "command": 0.1}, "capture_point", 0.0),   # not while walking
     ({"command": 0.2, "velocity": np.array([0.1, 0])}, "forward_velocity", np.exp(-1)),
     ({"command": 0.2, "velocity": np.array([0.3, 0])}, "forward_velocity", np.exp(-1)),
     ({"command": 0.1, "velocity": np.array([0.0, 0])}, "progress", 0.0),   # standing
