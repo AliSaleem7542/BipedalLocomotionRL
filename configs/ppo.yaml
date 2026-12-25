@@ -30,6 +30,7 @@ early_stopping:              # judged on noise-free validation only
 guard:
   max_temperature: 90        # C; pause if exceeded for sustained_seconds,
   sustained_seconds: 10      # or at once if the kernel reports thermal throttling
-  resume_below: 65           # C
+  min_pause_seconds: 60      # every pause lasts at least this long,
+  resume_below: 65           # and until the CPU is at or below this, in C
   max_pauses: 3              # then stop and save
   min_available_mib: 500     # stop and save below this

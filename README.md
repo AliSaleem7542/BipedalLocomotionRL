@@ -45,6 +45,8 @@ python3 -m venv .venv
 
 Add `--sde` when training for exploration noise that persists for 0.1 s.
 Stages: `stand`, `balance`, `balance_capture`, `first_steps`, `walk`. Ctrl+C saves before stopping.
+Training pauses when the CPU overheats or throttles and stops if that persists (`guard` in `configs/ppo.yaml`).
+To continue a run without touching the original: `--resume runs/a --copy-to b --steps 1000000 --patience 400000`.
 PPO settings are in `configs/ppo.yaml`. Each run folder keeps its own copy of all settings.
 
 Robot dimensions, motors, colours and the `hip_roll` / `planar` switches are in `configs/robot.yaml`.

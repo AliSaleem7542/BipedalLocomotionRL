@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import psutil
 
-THROTTLE_FILES = "cpu*/thermal_throttle/*_throttle_count"
+CPU_DIR = Path("/sys/devices/system/cpu")
 
 
 def cpu_temperature() -> float:
@@ -14,8 +14,14 @@ def cpu_temperature() -> float:
 
 
 def throttle_events() -> int:
-    """Thermal throttling events since boot, summed over the kernel's counters."""
-    return sum(int(p.read_text()) for p in Path("/sys/devices/system/cpu").glob(THROTTLE_FILES))
+    """Thermal throttling events since boot: the busiest core's plus the package's.
+
+    Every logical CPU repeats the package counter, so summing would overcount.
+    """
+    def highest(name):
+        files = CPU_DIR.glob(f"cpu*/thermal_throttle/{name}_throttle_count")
+        return max((int(p.read_text()) for p in files), default=0)
+    return highest("core") + highest("package")
 
 
 def available_memory_mib() -> float:
@@ -79,6 +85,9 @@ class ResourceGuard:
         self.log(f"PAUSE {self.pauses}: {reason}, CPU at {temperature:.0f} C")
         if self.pauses > s["max_pauses"]:
             return f"overheating again after {s['max_pauses']} pauses ({reason})"
+        # Throttling can come from peaks too short for the sensor to show, so the
+        # temperature alone cannot tell when to go on: always rest for a while.
+        self.sleep(s["min_pause_seconds"])
         if not wait_until_cool(s["resume_below"], temperature=self.temperature, sleep=self.sleep):
             return "the CPU did not cool down"
         self.log(f"resuming at {self.temperature():.0f} C")

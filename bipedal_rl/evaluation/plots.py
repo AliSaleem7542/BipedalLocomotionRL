@@ -48,7 +48,8 @@ def plot_learning_curves(folder: Path) -> Path:
         ax.plot(ex, evaluation[eval_key], color=ORANGE, linewidth=2, marker="o", markersize=6,
                 markeredgecolor="white", label="evaluation, no noise")
         ax.axhline(evaluation[eval_key][0], color=MUTED, linewidth=1,
-                   label="untrained network, no noise")
+                   label="untrained network, no noise" if ex[0] == 0
+                   else f"policy at {ex[0]:.0f}k steps, no noise")
     _style(axes[1, 0], "Exploration noise (action std)")
     axes[1, 0].plot(x, progress["action_std"], color=BLUE, linewidth=2)
     _style(axes[1, 1], "Value network: explained variance")

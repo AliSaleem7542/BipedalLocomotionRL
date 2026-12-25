@@ -328,8 +328,10 @@ def test_guard_pauses_when_heat_is_sustained_and_then_continues():
 
 
 def test_guard_pauses_at_once_on_thermal_throttling():
-    guard, reason = FakeLaptop([60] * 100, throttles={20: 3}).run(50)
+    laptop = FakeLaptop([60] * 200, throttles={20: 3})
+    guard, reason = laptop.run(21)
     assert guard.pauses == 1 and reason is None
+    assert laptop.now >= 80   # rested for 60 s although the sensor looked cool
 
 
 def test_guard_stops_when_pausing_does_not_help():

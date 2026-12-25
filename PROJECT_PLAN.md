@@ -454,6 +454,23 @@ Two runs, each changing one thing from `balance_500k_1to4N` (same seed, 507,904 
 
 **Proposal:** drop the capture reward. Continue `redesign_exploration` for 1 M more steps, because it now experiences recoveries it can learn from and was still improving. Stop if it recovers no 3.5–4 N forward/backward pushes without noise by then. In that case move on to walking, where stepping is trained directly, and return to strong pushes with a policy that can already step.
 
+### 7.7 M4: continuing the exploration run (stopped by the thermal guard)
+
+`exploration_1500k` continues a copy of `redesign_exploration` with unchanged rewards, observations and PPO settings. It was meant to add 1 M steps and **stopped after 187,780** (at 695,684), because the kernel reported thermal throttling four times.
+
+| 200 validation episodes, no noise | Survival | Reward | Forward 3 / 3.5 / 4 N | Backward 3 / 3.5 / 4 N |
+|---|---|---|---|---|
+| Holding still | | | **100%** / 0% / 0% | 0% / 0% / 0% |
+| 508k (start) | 70% | 24.48 | 0% / 0% / 0% | 75% / 0% / 0% |
+| 614k | 68% | 24.42 | 38% / 0% / 0% | 50% / 0% / 0% |
+| 696k (end) | 67% | 24.26 | 0% / 0% / 0% | 0% / 0% / 0% |
+
+On 400 separate test episodes the final policy survives 69%, against 59% for holding still (45 to 6, p < 0.001) and 69% at 508k (26 to 27).
+
+- **No improvement so far, and no strong push recovered without noise.** The planned rule (400k steps without progress) was not reached, so this is an early indication, not the full trial.
+- **Heat:** the sensor read at most 64 °C during training; peak memory was 422 MiB. The package throttle counter rose by 145 during the run. Each event since boot lasted at most 32 ms (4.2 s in total), so these are peaks too short for the sensor readings to show. A 34 s single-process evaluation afterwards reached 72 °C with no throttling.
+- **The guard's pauses were ineffective** and are fixed: throttling triggered at 61–64 °C while the limit for resuming was 65 °C, so all three pauses ended at once and the run stopped early. Pauses now last at least 60 s. The event counts in that run's `events.log` are also about 12 times too high (every logical CPU repeats the package counter); that is fixed too.
+
 ---
 
 ## 8. Interactive simulator
