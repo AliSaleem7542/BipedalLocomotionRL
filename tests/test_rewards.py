@@ -13,7 +13,7 @@ WALK = load_stage("walk")["reward"]
 def state(**changes):
     """Ideal standing at zero command, changed as requested."""
     ideal = StepState(
-        command=0.0, velocity=np.zeros(2), angular_velocity=np.zeros(3),
+        command=0.0, velocity=np.zeros(2), angular_velocity=np.zeros(3), heading_drift=0.0,
         gravity_dir=np.array([0, 0, -1.0]), height_error=0.0, capture_offset=0.0,
         foot_contact=np.array([True, True]), foot_speed=np.zeros(2), support_time=1.0, alternating=False,
         mean_power=0.0, mean_square_torque=0.0, action=np.zeros(6),
@@ -56,6 +56,7 @@ def test_ideal_standing_values():
     ({"velocity": np.array([0, -0.3])}, "lateral_velocity", 0.09),
     ({"angular_velocity": np.array([1.0, 2.0, 3.0])}, "tilt_rate", 5.0),
     ({"angular_velocity": np.array([1.0, 2.0, 3.0])}, "yaw_rate", 9.0),
+    ({"heading_drift": -0.3}, "heading_drift", -0.3),
     ({"mean_power": 1.5}, "energy", 1.5),
     ({"mean_square_torque": 0.3}, "torque", 0.3),
     ({"action": np.full(6, 0.5)}, "action_change", 1.5),
@@ -96,6 +97,7 @@ def test_every_stage_weights_every_term_with_the_right_sign(stage):
     assert set(weights) == set(terms())
     rewards = {"alive", "upright", "height", "forward_velocity", "single_support",
                "capture_point", "progress", "speed_match"}
+    assert weights.pop("heading_drift") <= 0   # only used for walking
     for name, weight in weights.items():
         assert weight >= 0 if name in rewards else weight < 0, name
 

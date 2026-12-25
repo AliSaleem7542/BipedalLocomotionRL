@@ -152,6 +152,12 @@ class Biped:
         vx, vy, _ = rot @ self.torso_velocity[0]
         return np.array([x * vx + y * vy, x * vy - y * vx]) / norm
 
+    @property
+    def heading(self):
+        """Direction (rad) the torso faces along the floor; positive to the left of +x."""
+        rot = self.data.xmat[self._torso].reshape(3, 3)
+        return float(np.arctan2(rot[1, 0], rot[0, 0]))
+
     def foot_speeds(self):
         """Horizontal speed (m/s) of the (left, right) foot centre."""
         v, speeds = np.zeros(6), np.zeros(2)

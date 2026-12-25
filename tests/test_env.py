@@ -319,3 +319,23 @@ def test_curriculum_levels_apply_from_the_next_reset_and_keep_the_spaces():
     assert env.cfg["push"]["force"] == [0, 0]
     with pytest.raises(KeyError):
         env.set_level({"reward": {}})
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_drift_penalty_equals_the_final_deviation_and_is_refunded_when_turning_back(direction, monkeypatch):
+    env = BipedEnv(config=quiet_config("first_steps"))
+    env.reset(seed=0, options={"command": 0.1})
+    start, weight = env.robot.heading, env.cfg["reward"]["weights"]["heading_drift"]
+    paid = []
+    for turned in (0.1, 0.3, 0.2, 0.0, -0.1):
+        monkeypatch.setattr(type(env.robot), "heading",
+                            property(lambda self, h=start + direction * turned: h))
+        paid.append(env.step(zero(env))[4]["reward_terms"]["heading_drift"])
+    assert np.cumsum(paid) == pytest.approx(weight * np.array([0.1, 0.3, 0.2, 0.0, 0.1]))
+
+
+def test_heading_is_positive_to_the_left():
+    robot = BipedEnv("stand").robot
+    robot.data.qpos[3:7] = np.cos(0.25), 0, 0, np.sin(0.25)
+    mujoco.mj_forward(robot.model, robot.data)
+    assert robot.heading == pytest.approx(0.5)

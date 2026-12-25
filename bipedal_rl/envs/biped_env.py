@@ -97,6 +97,8 @@ class BipedEnv(gym.Env):
         self._action = np.zeros(n)
         self._contact = self._foot_contact()
         self._support_time = 0.0
+        self._start_heading = robot.heading
+        self._deviation = 0.0       # rad from the starting direction, unsigned
         self._support_foot = None   # last foot the robot stood on alone
         self._alternating = False
         self._push_end = None
@@ -176,11 +178,15 @@ class BipedEnv(gym.Env):
 
     def _step_state(self, previous_action, fallen):
         robot, q = self.robot, self.robot.joint_pos
+        turned = robot.heading - self._start_heading
+        deviation = abs(math.remainder(turned, 2 * math.pi))
+        drift, self._deviation = (deviation - self._deviation) / self.dt, deviation
         excess = np.maximum(q - self._soft_high, 0) + np.maximum(self._soft_low - q, 0)
         return StepState(
             command=self.command,
             velocity=robot.heading_velocity,
             angular_velocity=robot.torso_velocity[1],
+            heading_drift=drift,
             gravity_dir=robot.gravity_dir,
             height_error=robot.torso_height - robot.nominal_height,
             capture_offset=robot.capture_offset(),

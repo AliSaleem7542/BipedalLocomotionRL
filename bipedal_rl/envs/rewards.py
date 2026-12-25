@@ -6,7 +6,7 @@ weights. No term refers to a reference motion or to time-dependent joint angles.
     upright posture    upright
     balance            alive, height, tilt_rate, capture_point
     forward velocity   forward_velocity, progress, speed_match,
-                       lateral_velocity, yaw_rate
+                       lateral_velocity, yaw_rate, heading_drift
     stepping           single_support, foot_slip
     energy usage       energy, torque
     control quality    action_change, joint_limit
@@ -24,6 +24,7 @@ class StepState:
     command: float                # commanded forward speed, m/s
     velocity: np.ndarray          # (forward, left) speed, m/s
     angular_velocity: np.ndarray  # torso frame, rad/s
+    heading_drift: float          # rad/s, growth of the angle to the starting direction
     gravity_dir: np.ndarray       # unit vector, torso frame
     height_error: float           # torso height minus nominal, m
     capture_offset: float         # m, see Biped.capture_offset
@@ -67,6 +68,10 @@ def reward_terms(s: StepState, tolerance: dict) -> dict[str, float]:
                         if s.command > 0 else 0.0),
         "lateral_velocity": s.velocity[1] ** 2,
         "yaw_rate": wz * wz,
+        # Positive while turning away from the starting direction, negative while
+        # turning back, so an episode costs exactly its final deviation. Paying as
+        # it happens matters: the policy senses turning, but not its direction.
+        "heading_drift": s.heading_drift,
         # Stepping only pays when asked to walk, for short phases, and with the
         # other foot than last time, so the robot cannot collect it by balancing
         # on one leg or tapping one foot. When and how to step is not specified.

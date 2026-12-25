@@ -633,6 +633,16 @@ Best checkpoint at 0 / 0.05 / 0.10 / 0.15 / 0.20 m/s commanded: 0.00 / 0.06 / 0.
 - **Training was unstable at first:** noise-free survival was 0% from 57k to 172k steps, then recovered to 100% by 401k. Results were still improving when training stopped.
 - **Limits:** one training seed, flat floor. Most, but not all, sliding is gone.
 
+### 7.14 M5: third walking trial, set up before training
+
+`walk_trial3_500k`: one seed, 499,712 steps, starting from the best checkpoint of 7.13 (sha256 `b97309b3fb87`). Curriculum, PPO settings and tests are unchanged. One reward change:
+
+- **`heading_drift`, weight -4:** the rate at which the angle to the starting direction grows. Turning back is refunded, so an episode costs exactly its final deviation (4 per radian). It is paid as it happens because the policy senses turning speed but not direction, so a penalty on the angle itself would come too late to learn from.
+- **Measured before training:** it costs the existing gait 0.44 per second at 0.10 m/s. Walking still pays more than standing: 3.19 against 1.55, with exploration noise 2.36 against 1.21.
+- **A limit to expect:** the robot cannot know its direction after a push has turned it, so it can learn not to veer, but not to return to its course.
+
+**Pass marks:** the four S2 marks of 7.10, plus an average turn of ≤ 20° in 10 s (56° in 7.13, 14° in 7.11). Also reported: the curriculum level reached, survival at 0.12 and 0.15 m/s, 20 s walks, pushes, and the balance task.
+
 ---
 
 ## 8. Interactive simulator
