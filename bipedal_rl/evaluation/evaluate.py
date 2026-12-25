@@ -31,15 +31,20 @@ def policy_controller(model, noise=False):
     return lambda obs, n: model.predict(obs, deterministic=not noise)[0]
 
 
-def run_episodes(make_env, controller, episodes, first_seed=TEST_SEED, batch=10):
-    """Run seeded episodes, several robots at a time to share network calls."""
+def run_episodes(make_env, controller, episodes, first_seed=TEST_SEED, batch=10,
+                 options=None):
+    """Run seeded episodes, several robots at a time to share network calls.
+
+    `options` maps an episode index to the options of that episode's reset.
+    """
     envs = [make_env() for _ in range(min(batch, episodes))]
     n = envs[0].action_space.shape[0]
     results = []
     for start in range(0, episodes, len(envs)):
         active = []
         for env, seed in zip(envs, range(first_seed + start, first_seed + episodes)):
-            obs, info = env.reset(seed=seed)
+            obs, info = env.reset(seed=seed,
+                                  options=options(seed - first_seed) if options else None)
             active.append([env, obs, {"seed": seed, "command": info["command"], "reward": 0.0,
                                       "steps": 0, "distance": 0.0}])
         while active:

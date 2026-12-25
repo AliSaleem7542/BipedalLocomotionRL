@@ -61,7 +61,9 @@ class BipedEnv(gym.Env):
 
     # -- Gymnasium API ------------------------------------------------------
     def reset(self, *, seed=None, options=None):
-        """options={"command": speed} fixes the commanded speed."""
+        """Options: {"command": speed} fixes the commanded speed;
+        {"push": {"force": (x, y), "time": s}} replaces random pushes by one push.
+        """
         super().reset(seed=seed)
         rng, robot, n = self.np_random, self.robot, self.robot.num_joints
         noise = self.cfg["reset_noise"]
@@ -75,7 +77,8 @@ class BipedEnv(gym.Env):
         command = self.cfg["command"]
         speed = rng.uniform(*command["speed"])
         self.command = 0.0 if rng.random() < command["stand_probability"] else float(speed)
-        if options and "command" in options:
+        options = options or {}
+        if "command" in options:
             self.command = float(options["command"])
 
         self._steps = 0
@@ -83,7 +86,9 @@ class BipedEnv(gym.Env):
         self._contact = self._foot_contact()
         self._support_time = 0.0
         self._push_end = None
-        self._next_push = self._schedule_push()
+        self._fixed_push = options.get("push")
+        self._next_push = (round(self._fixed_push["time"] / self.dt) if self._fixed_push
+                           else self._schedule_push())
         self._running = True
         self._obs = self._observe()
         return self._obs.copy(), {"command": self.command}
@@ -172,13 +177,16 @@ class BipedEnv(gym.Env):
         if self._steps == self._push_end:
             self.robot.set_push((0, 0, 0))
             self._push_end = None
-            self._next_push = self._schedule_push()
+            self._next_push = None if self._fixed_push else self._schedule_push()
         elif self._steps == self._next_push:
-            push = self.cfg["push"]
-            force = self.np_random.uniform(*push["force"])
-            if self.robot.cfg["variant"]["planar"]:
-                angle = self.np_random.choice([0.0, math.pi])
-            else:
-                angle = self.np_random.uniform(-math.pi, math.pi)
-            self.robot.set_push((force * math.cos(angle), force * math.sin(angle), 0))
-            self._push_end = self._steps + max(1, round(push["duration"] / self.dt))
+            force = self._fixed_push["force"] if self._fixed_push else self._random_push()
+            self.robot.set_push((*force, 0))
+            self._push_end = self._steps + max(1, round(self.cfg["push"]["duration"] / self.dt))
+
+    def _random_push(self):
+        force = self.np_random.uniform(*self.cfg["push"]["force"])
+        if self.robot.cfg["variant"]["planar"]:
+            angle = self.np_random.choice([0.0, math.pi])
+        else:
+            angle = self.np_random.uniform(-math.pi, math.pi)
+        return force * math.cos(angle), force * math.sin(angle)

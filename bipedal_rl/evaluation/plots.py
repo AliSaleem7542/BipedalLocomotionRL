@@ -1,0 +1,92 @@
+"""Figures for a training run.
+
+    python -m bipedal_rl.evaluation.plots runs/<name>
+"""
+import argparse
+import csv
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+# Colour-blind-safe, in fixed order.
+BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
+INK, MUTED, GRID = "#191919", "#666666", "#e4e4e4"
+
+
+def _read(path: Path) -> dict[str, np.ndarray]:
+    with path.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    return {k: np.array([float(r[k]) for r in rows]) for k in rows[0]}
+
+
+def _style(ax, title, percent=False):
+    ax.set_title(title, loc="left", fontsize=10.5, color=INK)
+    ax.grid(axis="y", color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.spines[["top", "right", "left"]].set_visible(False)
+    ax.spines["bottom"].set_color(GRID)
+    ax.tick_params(colors=MUTED, labelsize=9, length=0)
+    if percent:
+        ax.set_ylim(-0.02, 1.02)
+        ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1))
+
+
+def plot_learning_curves(folder: Path) -> Path:
+    progress, evaluation = _read(folder / "progress.csv"), _read(folder / "evaluations.csv")
+    x, ex = progress["steps"] / 1000, evaluation["steps"] / 1000
+    fig, axes = plt.subplots(2, 3, figsize=(12, 6.4), sharex=True)
+    for ax, title, key, eval_key in (
+            (axes[0, 0], "Reward per episode", "reward", "reward"),
+            (axes[0, 1], "Episode length (s)", "episode_seconds", "seconds"),
+            (axes[0, 2], "Survival rate", "survival", "survival")):
+        _style(ax, title, percent=key == "survival")
+        ax.plot(x, progress[key], color=BLUE, linewidth=2, label="training, with exploration noise")
+        ax.plot(ex, evaluation[eval_key], color=ORANGE, linewidth=2, marker="o", markersize=6,
+                markeredgecolor="white", label="evaluation, no noise")
+        ax.axhline(evaluation[eval_key][0], color=MUTED, linewidth=1,
+                   label="untrained network, no noise")
+    _style(axes[1, 0], "Exploration noise (action std)")
+    axes[1, 0].plot(x, progress["action_std"], color=BLUE, linewidth=2)
+    _style(axes[1, 1], "Value network: explained variance")
+    axes[1, 1].plot(x, progress["explained_variance"], color=BLUE, linewidth=2)
+    axes[1, 1].set_ylim(min(0, np.nanmin(progress["explained_variance"])) - 0.02, 1.02)
+    _style(axes[1, 2], "Training speed (steps/s)")
+    axes[1, 2].plot(x, progress["steps_per_second"], color=BLUE, linewidth=2)
+    axes[1, 2].set_ylim(0, progress["steps_per_second"].max() * 1.15)
+    for ax in axes[1]:
+        ax.set_xlabel("thousand steps", fontsize=9, color=MUTED)
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.suptitle(f"Learning curves: {folder.name}", x=0.01, ha="left", fontsize=13, color=INK)
+    fig.legend(handles, labels, loc="upper right", ncol=3, frameon=False, fontsize=9,
+               labelcolor=INK)
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    path = folder / "learning_curves.png"
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+    return path
+
+
+def plot_push_recovery(folder: Path, forces, recovered: dict) -> Path:
+    fig, ax = plt.subplots(figsize=(7, 4.2))
+    _style(ax, "Pushes recovered, by strength (8 directions)", percent=True)
+    for (name, values), color in zip(recovered.items(), (BLUE, ORANGE, AQUA)):
+        ax.plot(forces, values, color=color, linewidth=2, marker="o", markersize=7,
+                markeredgecolor="white", label=name)
+    ax.set_xlabel("push force (N), for 0.1 s", fontsize=9, color=MUTED)
+    ax.legend(frameon=False, fontsize=9, labelcolor=INK)
+    fig.tight_layout()
+    path = folder / "push_recovery.png"
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+    return path
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("run", type=Path)
+    print("saved", plot_learning_curves(parser.parse_args().run))

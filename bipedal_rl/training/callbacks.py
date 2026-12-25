@@ -1,5 +1,6 @@
 """Logging, checkpoints and periodic evaluation during PPO training."""
 import csv
+import resource
 import time
 from functools import partial
 from pathlib import Path
@@ -10,6 +11,17 @@ from stable_baselines3.common.callbacks import BaseCallback
 
 from .. import runs
 from ..evaluation.evaluate import VALIDATION_SEED, policy_controller, run_episodes, summarize
+
+
+def peak_memory_mib() -> float:
+    """Highest resident memory of this process so far (Linux reports KiB)."""
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+
+
+def cpu_temperature() -> float:
+    sensors = getattr(psutil, "sensors_temperatures", dict)()
+    readings = [s.current for s in sensors.get("coretemp", [])]
+    return max(readings, default=np.nan)
 
 
 class CsvLog:
@@ -26,10 +38,14 @@ class CsvLog:
                 self.write(row)
 
     def write(self, row: dict):
-        new = not self.path.exists()
+        columns = None
+        if self.path.exists():
+            # Keep an existing file's columns, even if this version logs others.
+            with self.path.open(newline="") as f:
+                columns = next(csv.reader(f))
         with self.path.open("a", newline="") as f:
-            writer = csv.DictWriter(f, row.keys())
-            if new:
+            writer = csv.DictWriter(f, columns or row.keys(), extrasaction="ignore")
+            if columns is None:
                 writer.writeheader()
             writer.writerow(row)
 
@@ -55,9 +71,11 @@ class RunCallback(BaseCallback):
             with self.evaluations.path.open(newline="") as f:
                 self.best = max((float(r["reward"]) for r in csv.DictReader(f)), default=-np.inf)
         self.process = psutil.Process()
+        self.process.cpu_percent()   # starts the measurement
         self.collected_at = None   # set while an update awaits its progress row
         if step == 0:
             self._save()
+            self._evaluate()
 
     def _on_rollout_start(self):
         self._after_update()
@@ -100,6 +118,10 @@ class RunCallback(BaseCallback):
             "collect_seconds": self.collected_at - self.started_at,
             "learn_seconds": now - self.collected_at,
             "memory_mib": self.process.memory_info().rss / 2**20,
+            "peak_memory_mib": peak_memory_mib(),
+            "swap_used_mib": psutil.swap_memory().used / 2**20,
+            "cpu_percent": self.process.cpu_percent(),   # 100 = one full core
+            "cpu_temperature": cpu_temperature(),
             "available_mib": psutil.virtual_memory().available / 2**20,
             "action_std": float(self.model.policy.log_std.detach().exp().mean()),
             "approx_kl": train.get("train/approx_kl", np.nan),
@@ -117,7 +139,7 @@ class RunCallback(BaseCallback):
         self.collected_at = None
         print(f"{step:>10,} steps  reward {row['reward']:7.2f}  episode {row['episode_seconds']:5.2f} s  "
               f"survival {row['survival']:4.0%}  std {row['action_std']:.3f}  "
-              f"{row['steps_per_second']:,.0f} steps/s  {row['memory_mib']:.0f} MiB", flush=True)
+              f"{row['steps_per_second']:,.0f} steps/s  {row['memory_mib']:.0f} MiB  {row['cpu_temperature']:.0f} C", flush=True)
 
         if step - self.last_save >= self.ppo["checkpoint_every"]:
             self._save()

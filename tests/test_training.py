@@ -10,6 +10,8 @@ from stable_baselines3 import PPO
 from bipedal_rl import runs
 from bipedal_rl.evaluation.evaluate import (
     policy_controller, run_episodes, summarize, zero_controller)
+from bipedal_rl.evaluation.plots import plot_learning_curves
+from bipedal_rl.evaluation.push_test import frozen_controller, push_test, push_trials
 from bipedal_rl.training.callbacks import CsvLog
 from bipedal_rl.training.train import load_ppo_config, resume_model, train
 
@@ -51,7 +53,7 @@ def test_run_folder_is_complete(run):
     assert steps == [0, 1536, 2048]        # untrained + the newest two
     assert runs.find_checkpoint(folder, "best").exists()
     assert [int(r["steps"]) for r in rows(folder / "progress.csv")] == [512, 1024, 1536, 2048]
-    assert [int(r["steps"]) for r in rows(folder / "evaluations.csv")] == [512, 1024, 1536, 2048]
+    assert [int(r["steps"]) for r in rows(folder / "evaluations.csv")] == [0, 512, 1024, 1536, 2048]
 
 
 def test_training_changes_the_weights(run):
@@ -106,6 +108,32 @@ def test_resuming_discards_log_rows_after_the_checkpoint(tmp_path):
         log.write({"steps": step, "reward": 1.0})
     CsvLog(tmp_path / "log.csv", 200)
     assert [r["steps"] for r in rows(tmp_path / "log.csv")] == ["100", "200"]
+
+
+def test_resuming_keeps_the_columns_of_an_older_log(tmp_path):
+    CsvLog(tmp_path / "log.csv", 0).write({"steps": 100, "reward": 1.0})
+    CsvLog(tmp_path / "log.csv", 100).write({"steps": 200, "new": 9, "reward": 2.0})
+    assert rows(tmp_path / "log.csv")[1] == {"steps": "200", "reward": "2.0"}
+
+
+def test_push_trials_cover_every_condition_once():
+    trials = push_trials(forces=(2.0, 5.0), starts=3)
+    assert len(trials) == len(set(trials)) == 2 * 8 * 3
+
+
+def test_frozen_controller_ignores_the_sensors(run):
+    folder, config, model = run
+    frozen = frozen_controller(model, config)
+    a, b = frozen(np.zeros((1, 30)), 6), frozen(np.ones((4, 30)), 6)
+    assert a.shape == (1, 6) and b.shape == (4, 6) and np.array_equal(a[0], b[3])
+
+
+def test_push_test_and_plots_run_on_a_real_run(run):
+    folder, config, model = run
+    results = push_test(config, {"policy": policy_controller(model), "zero": zero_controller},
+                        forces=(1.0, 15.0), starts=1)
+    assert results["zero"][:8].all() and not results["zero"][8:].any()
+    assert plot_learning_curves(folder).stat().st_size > 10_000
 
 
 def test_interrupt_saves_a_resumable_checkpoint(tmp_path, monkeypatch):

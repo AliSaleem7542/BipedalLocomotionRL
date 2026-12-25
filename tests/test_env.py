@@ -241,6 +241,18 @@ def test_pushes_happen_only_in_the_balance_stage():
             assert 2 <= min(forces) and max(forces) <= 6
 
 
+def test_requested_push_happens_once_as_specified():
+    env = BipedEnv("balance")
+    env.reset(seed=0, options={"push": {"force": (0.5, -1.0), "time": 0.5}})
+    forces = []
+    for _ in range(499):
+        env.step(zero(env))
+        forces.append(env.robot.data.xfrc_applied[env.robot._torso, :2].copy())
+    pushed = [k for k, f in enumerate(forces) if f.any()]
+    assert pushed == [25, 26, 27, 28, 29]
+    assert forces[25] == pytest.approx([0.5, -1.0])
+
+
 def test_velocity_is_measured_along_the_heading():
     env = BipedEnv(config=quiet_config())
     env.reset(seed=0)

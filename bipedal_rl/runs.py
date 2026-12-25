@@ -6,6 +6,7 @@ runs/<name>/
     checkpoints/        step_<n>.zip (step 0 is the untrained network), best.zip
     progress.csv        one row per PPO update
     evaluations.csv     periodic evaluations without exploration noise
+    sessions.csv        time, speed and peak memory of each training session
     tensorboard/
 """
 import hashlib

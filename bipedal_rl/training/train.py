@@ -19,7 +19,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv
 
 from .. import runs
 from ..envs.config import CONFIG_DIR, merge, stage_names
-from .callbacks import RunCallback
+from .callbacks import CsvLog, RunCallback, peak_memory_mib
 
 
 def load_ppo_config(**overrides) -> dict:
@@ -67,7 +67,11 @@ def train(folder: Path, config: dict, steps: int, *, resume=False) -> PPO:
         model.get_env().close()
     seconds = time.perf_counter() - start
     done = model.num_timesteps - first
-    print(f"{done:,} steps in {seconds:.1f} s ({done / seconds:,.0f} steps/s including evaluation)\n"
+    CsvLog(folder / "sessions.csv", first).write({
+        "steps": model.num_timesteps, "new_steps": done, "seconds": round(seconds, 1),
+        "steps_per_second": round(done / seconds, 1), "peak_memory_mib": round(peak_memory_mib(), 1)})
+    print(f"{done:,} steps in {seconds:.1f} s ({done / seconds:,.0f} steps/s including evaluation), "
+          f"peak memory {peak_memory_mib():.0f} MiB\n"
           f"saved {runs.find_checkpoint(folder)}")
     return model
 
