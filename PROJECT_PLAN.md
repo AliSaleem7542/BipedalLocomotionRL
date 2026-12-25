@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13). The third walks nearly straight with 98% alternating steps up to 0.15 m/s, but lost part of the standing balance (Section 7.15). One seed so far.
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13). The third walks nearly straight with 98% alternating steps up to 0.15 m/s, but lost part of the standing balance (Section 7.15). The fourth meets the walking criteria of Section 9 at 0.20 m/s, but still falls to backward pushes while standing (Section 7.17). One seed so far.
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -690,6 +690,40 @@ Commanded 0 / 0.05 / 0.10 / 0.15 / 0.20 m/s, it walks at 0.00 / 0.02 / 0.08 / 0.
 4. ≥ 80% of 3 N pushes are recovered while walking.
 
 The walking criteria of Section 9 (20 s at 0.20 m/s) are reported as well.
+
+### 7.17 M5: fourth walking trial, results
+
+`walk_trial4_500k`: 499,712 steps in 19.6 min including evaluations (longer than before because of the added level-4 validation), 55–57 °C, no pauses or throttling, peak memory 467 MiB. Levels 1–3 were skipped at step 0. The best checkpoint on level 4 is at 458,752 steps; its validation survival there rose from 51% to 82%. Level 4 was not mastered (65–70% of the 40 promotion episodes, 80% needed).
+
+| Target set in 7.16 | Trial 4 | Trial 3 | Result |
+|---|---|---|---|
+| 1. At 0.10 m/s: survival / speed / steps per 10 s | 100% / 0.090 m/s / 64.5 | 100% / 0.083 m/s / 65.6 | pass |
+| 1. At 0.10 m/s: alternation ≥ 80% | 79.8% | 98% | **narrow fail** |
+| 1. At 0.10 m/s: turn ≤ 20° in 10 s | 21.2° | 16° | **narrow fail** |
+| 2. Survival at 0.15 / 0.20 m/s ≥ 80% (100 episodes each) | 100 / 100% | 100 / 46% | pass |
+| 3. Balance task ≥ 80% (200 episodes; holding still 69.5%) | 59% | 57% | **fail** |
+| 4. 3 N pushes recovered while walking ≥ 80% (40 trials) | 92% | 85% | pass |
+
+| Walking criteria of Section 9 (100 unseen episodes, 20 s at 0.20 m/s, no noise) | Trial 4 | Trial 3 | Required |
+|---|---|---|---|
+| Survived 20 s | 100% | 25% | ≥ 80% |
+| Speed | 0.228 m/s (+14%) | 0.212 m/s | within 30% |
+| Steps that alternate | 99% | 96% | repeatedly alternate |
+| Left/right stance difference | 11% | 34% | < 25% |
+| Sliding, both feet added, against distance | 0.86 m on 4.26 m | 0.89 m on 2.05 m | small |
+
+- **The walking criteria are met by this seed.** The robot covers 4.3 m in 20 s, turning 32° on the way.
+- **Slow walking became less regular:** level 4 contains no speeds below 0.10 m/s. Sliding at 0.10 m/s rose from 3% to 16%, and at 0.05 m/s it now stands still.
+- **Standing balance was not repaired.** It stands without falling when undisturbed, but falls to backward pushes from 2 N on (0 of 16 trials).
+- **Likely cause: it stands leaning back.** Told to stand, and before any push, the centre of mass moved further behind the middle of the feet with every trial:
+
+| Policy | Balance (start) | Trial 1 | Trial 2 | Trial 3 | Trial 4 |
+|---|---|---|---|---|---|
+| Centre of mass behind the feet's midpoint (mm) | 2 | 2 | 7 | 14 | 17 |
+| Backward pushes of 2 / 3 / 4 N recovered (16 each) | 100 / 100 / 56% | 100 / 100 / 6% | 100 / 100 / 0% | 94 / 0 / 0% | 0 / 0 / 0% |
+
+  No reward term asks for a centred stance, and only ~2% of level-4 pushes are strong, roughly backward and given while standing, so the training rarely meets this case. The link is a correlation; it has not been tested by changing the stance alone.
+- **Limits:** one training seed, flat floor.
 
 ---
 
