@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: one training seed has learned balance with recovery steps (Section 7.8); confirmation with more seeds is outstanding.
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9).
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -507,6 +507,31 @@ The best checkpoint was chosen by validation reward only, then tested on separat
 - **All pass criteria of 7.5 are met:** clearly better than holding still, no worse in any main direction, and strong forward/backward pushes recovered. The original ≥ 90% survival target is met too, for 1–4 N pushes.
 - **Limits.** One training seed. Performance swings between checkpoints (82–96%), so the best checkpoint must be used, not the last. Backward 4 N and back-left pushes remain the weakest.
 - **Correction to earlier conclusions:** more training *was* needed, but only together with persistent exploration; the plateau up to ~800k steps was not the final level.
+
+### 7.9 M4: three training seeds
+
+`balance_sde_seed1` and `balance_sde_seed2` repeat 7.8 from scratch: same environment, rewards and PPO settings, 1,507,328 steps each, no early stopping (seed 0 only improved after a long plateau). About 1,200 steps/s, 32 and 34 min, at most 60 °C, no pauses or throttling. The test was fixed beforehand: best checkpoint by validation reward, on the same 400 episodes and pushes as seed 0. One difference: seed 0 was trained in three sessions, with a resume at 508k and 696k steps.
+
+| 400 test episodes, no noise | Best checkpoint at | Survival | Pushes recovered | Reward | Against holding still | Last checkpoint survival |
+|---|---|---|---|---|---|---|
+| Seed 0 | 1,335k | 96.5% | 98.7% | 27.78 | 150 to 0 | 82% |
+| Seed 1 | 1,065k | 81% | 93% | 26.41 | 98 to 11 | 78.5% |
+| Seed 2 | 852k | 70.5% | 88% | 24.66 | 87 to 41 | 40% |
+| **Mean ± SD of 3 seeds** | | **83% ± 13** | **93% ± 5** | **26.3 ± 1.6** | | 67% ± 23 |
+| Holding still | | 59% | 83% | 22.88 | | |
+
+| Best checkpoint, recovered of 8 | Forward 3 / 3.5 / 4 N | Backward 3 / 3.5 / 4 N | All 448 controlled pushes |
+|---|---|---|---|
+| Seed 0 | 8 / 7 / 8 | 8 / 8 / 3 | 96% |
+| Seed 1 | 8 / 0 / 0 | 8 / 8 / 1 | 91% |
+| Seed 2 | 0 / 0 / 0 | 8 / 8 / 0 | 86% |
+| Holding still | 8 / 0 / 0 | 0 / 0 / 0 | 78% |
+
+- **Repeats:** every seed clearly beats holding still (p < 0.001), beats its own frozen pose (44 to 1, 67 to 0, 48 to 0), and recovers 3.5 N backward pushes.
+- **Does not repeat:** recovery from strong forward pushes. Only seed 0 meets the full pass criterion of 7.5. Seed 1 recovers no 3.5–4 N forward pushes; seed 2 is also worse than holding still on forward pushes (43% against 71%).
+- **Seed 2 got worse late in training.** Its last checkpoint recovers all forward pushes but only 57% of sideways ones (holding still: 86%), so it traded one direction for another. Strong-push validation covers forward and backward only and did not show this; the overall survival did.
+- **Possible cause, not tested:** updates grow during training in all seeds (mean KL 0.015 to 0.022–0.023, above the 0.02 target) at a constant learning rate. A decaying learning rate is the usual remedy.
+- **For the report:** quote the mean of the three seeds. Seed 0 is the best of three, not a typical result.
 
 ---
 
