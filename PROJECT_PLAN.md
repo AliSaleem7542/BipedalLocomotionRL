@@ -1,0 +1,414 @@
+# Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
+
+**Status:** approved 2026-12-25 with the adjustments below. M0 and M1 in progress.
+**Date:** 2026-12-25
+
+Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
+
+**Approved adjustments**
+
+1. Training starts with **1 environment**. 2 or 4 are used only if the M2 benchmark shows a benefit within the RAM limit.
+2. The robot starts with 6 actuated joints (hip, knee, ankle pitch per leg).
+3. Hip roll can be enabled later by configuration, without rewriting the environment.
+4. Physical stability, joint control, contact, gravity and fall detection are verified before any learning.
+5. Standing is never presented as evidence of learning. Balance recovery and forward locomotion are evaluated separately.
+6. All Python packages live in the project's `.venv`.
+7. Each successful milestone gets a Git commit.
+8. The robot stays simple, visually clean and easy to customise.
+
+---
+
+## 1. Summary
+
+We build a ~0.8 kg, ~25 cm biped in MuJoCo, wrap it in a Gymnasium environment, and train a small neural network with PPO, first to balance, then to walk. A dark-themed Three.js page shows the robot live, driven by the same physics and the trained network.
+
+Main design decisions:
+
+| Decision | Choice | Reason |
+|---|---|---|
+| Physics | MuJoCo, 250 Hz physics, 50 Hz control | Fast on CPU; 50 Hz matches Microduck |
+| Action | Target joint angles into a PD motor model | Learns far faster than raw torque |
+| Policy | MLP, 2 × 128 units | Cheap on CPU, enough for this task |
+| Parallelism | 1 environment to start; 2 or 4 only if the benchmark supports it | 8 GB RAM, unequal cores |
+| Simulator UI | Python runs physics and policy; browser only draws | One physics implementation, so the demo cannot differ from training |
+| Frontend tooling | Plain JavaScript modules, no build step | Node.js is not installed and not needed |
+
+**One decision needs your input: lateral balance (Section 4.2).** With only hip, knee and ankle *pitch* joints, the robot has no direct way to control sideways tipping.
+
+---
+
+## 2. Inspection results
+
+| Item | Found | Consequence |
+|---|---|---|
+| Project directory | Empty Git repo, branch `main`, no commits | Clean start |
+| Python | 3.12.3, `venv` and `pip` work | Compatible with every library below |
+| System Python packages | NumPy 2.5.2, Matplotlib 3.11.1; no MuJoCo, Gymnasium, SB3 or PyTorch | Use an isolated `.venv` |
+| Git | 2.43.0 | OK |
+| Node.js, ffmpeg | Not found | No JS build step; video export is optional |
+| CPU | i7-1355U: 2 performance cores (4 threads) + 8 efficiency cores | Cores are unequal; 12 workers will not be 12× faster |
+| CPU governor | `powersave` / `balance_performance` | Try the performance profile for training |
+| RAM | 7.3 GiB total, **3.7 GiB available** with Chrome open | RAM is a real limit; close Chrome to train |
+| Swap | 7.3 GiB zram + 8 GiB disk | Prevents crashes, but swapping ruins training speed |
+| Disk | 73 GiB free | Ample |
+
+Current releases (PyPI, today): `mujoco` 4.2.0, `gymnasium` 1.4.0, `stable-baselines3` 2.9.2, `torch` 2.16.0. SB3 2.9.2 declares support for `gymnasium<2.0`, `numpy<3.0` and `torch>=2.8,<3.0`, so these versions are compatible on paper. A CPU-only PyTorch 2.16.0 build exists for Python 3.12. Installing that build avoids downloading unused CUDA libraries.
+
+---
+
+## 3. What we take from Microduck
+
+[Microduck](https://github.com/pollen-robotics/microduck_rl) is an ~800 g, ~25 cm biped with 14 servos (5 per leg, 4 in the neck and head), trained with PPO at 50 Hz.
+
+- **Scale of compute.** Its README requires a CUDA GPU and quotes 1–2 hours at 4096 parallel environments for a usable gait. We will have 1 to 4 environments, so our task must be much smaller: flat ground, forward only, fewer joints.
+- **Hip roll.** Each Microduck leg has hip yaw and hip roll joints. Ours, as specified, does not (Section 4.2).
+- **Reward lessons.** Its project notes recommend introducing smoothness penalties only after the skill appears, and logging each reward term separately. We adopt both.
+- **Licensing.** The code is Apache 2.0, but the hardware design files are CC BY-SA-NC. We model our own robot from simple shapes and copy no meshes.
+
+**Warning about visual references.** In the community [Hugging Face viewer](https://huggingface.co/kyoungsim/microduck), the walking code in `index.html` moves the body using `Math.sin(time * …)`. I found policy filenames only as display labels, with no ONNX or MuJoCo calls in that file. It is a good reference for appearance, but it is the kind of scripted animation this project must avoid.
+
+---
+
+## 4. Robot design
+
+### 4.1 Starting specification
+
+| Part | Shape | Size | Mass |
+|---|---|---|---|
+| Torso (includes a fixed decorative head) | Box | 0.08 × 0.09 × 0.10 m | 0.50 kg |
+| Thigh ×2 | Capsule | 0.055 m long | 0.05 kg |
+| Shank ×2 | Capsule | 0.055 m long | 0.04 kg |
+| Foot ×2 | Box | 0.075 × 0.045 × 0.012 m | 0.06 kg |
+| **Total** | | ~0.25 m tall | **0.80 kg** |
+
+| Joint (per leg) | Range | Nominal pose |
+|---|---|---|
+| Hip pitch | −60° to +60° | slightly flexed |
+| Knee pitch | 0° to 100° (one direction only) | ~30° bent |
+| Ankle pitch | −45° to +45° | keeps the foot flat |
+
+The nominal knees are bent because a straight leg is close to singular and cannot extend to push off.
+
+**Motors.** PD position control with torque saturation:
+
+`τ = clip(kp · (q_target − q) − kd · q̇, −τ_max, +τ_max)`
+
+- Starting values: `kp = 3 N·m/rad`, `kd = 0.1 N·m·s/rad`, `τ_max = 0.4 N·m`, rotor armature `0.002 kg·m²`.
+- Holding the full 0.8 kg on one leg with a 3 cm knee lever arm needs about 0.24 N·m, so 0.4 N·m leaves margin without giving the robot unrealistic strength.
+- Toppling stiffness is `m·g·h ≈ 0.8 × 9.81 × 0.15 ≈ 1.2 N·m/rad`. Two ankles at `kp = 3` exceed this, so standing is feasible.
+
+**Contact.** Feet collide with the floor (friction ~1.0). Torso and leg shapes also touch the floor so falls look correct. Self-collision is off at first; foot-to-foot collision is added if the legs cross.
+
+### 4.2 Key issue: sideways balance
+
+All six joints rotate in the forward/backward plane. When one foot lifts, gravity tips the body sideways, and no joint directly opposes it. The robot has only indirect means: foot width, step timing, and different leg extension on each side.
+
+Sideways tipping grows with a time constant of about `√(h/g) = √(0.15/9.81) ≈ 0.12 s`, comparable to one step. Standing on two feet is fine; 3D *walking* is the hard part.
+
+| Option | Joints | Assessment |
+|---|---|---|
+| A. Planar guide: torso cannot roll, yaw or move sideways | 6 | Easiest. Valid if disclosed, but it is not true 3D balance |
+| B. Free 3D, wide feet reaching almost to the midline | 6 | Meets the original spec. Possible, but likely a shuffling gait that drifts in heading |
+| C. Free 3D plus one hip-roll joint per leg | 8 | Gives direct lateral control. Best chance of a good 3D gait |
+
+**Recommendation:**
+
+1. Use **A** as a short pipeline test. If the robot cannot learn to walk here, the fault is in the environment or rewards, not in lateral balance.
+2. Attempt **B**, as you specified, with a fixed budget of **3 seeds × 20 M steps**.
+3. If B misses the walking criteria in Section 9, switch to **C**.
+
+The robot file is generated from a configuration with `planar` and `hip_roll` switches, so changing option does not mean rewriting code. Moving from 6 to 8 joints does require retraining, because the network's input and output sizes change. The final demo will state which variant it shows. The planar variant will never be presented as full 3D walking.
+
+---
+
+## 5. System architecture
+
+```
+                 configs/*.yaml
+                       │
+   robot model ──► BipedEnv (Gymnasium) ◄── rewards / terminations / curriculum
+   (MJCF)              │
+        ┌──────────────┼─────────────────┐
+        ▼              ▼                 ▼
+   PPO training    evaluation       simulator server (Python)
+   (SB3, 1-4 envs) + plots          MuJoCo + trained policy
+        │              ▲                 │  WebSocket: poses, contacts, stats
+        ▼              │                 ▼
+   runs/<name>/ ───────┘            browser (Three.js): draws only
+   policy, config, logs             sends: speed, push, pause, reset
+```
+
+Rules that keep it correct:
+
+- **One environment class** is used for training, evaluation and the demo.
+- **Rewards and terminations are pure functions** of a state object, so they can be unit tested without training.
+- **Each run folder is self-contained:** model, configuration, robot XML, seed, library versions and Git commit.
+- **Fixed observation scaling** instead of running normalisation. Some inputs are always zero in planar mode; running statistics would shrink their variance to nearly zero and make them explode on moving to 3D. Fixed scales also remove a common cause of reloaded policies failing.
+
+### Folder structure
+
+```
+BipedalRL/
+├── PROJECT_PLAN.md
+├── README.md
+├── pyproject.toml               # pinned dependencies
+├── configs/
+│   ├── robot.yaml               # dimensions, motors, planar / hip_roll switches
+│   ├── ppo.yaml
+│   └── stages/                  # one file per curriculum stage
+├── bipedal_rl/
+│   ├── robot/
+│   │   ├── build_model.py       # config -> MJCF
+│   │   └── motors.py            # PD motor model
+│   ├── envs/
+│   │   ├── biped_env.py         # Gymnasium environment
+│   │   ├── observations.py
+│   │   ├── rewards.py
+│   │   └── terminations.py
+│   ├── training/
+│   │   ├── train.py
+│   │   └── callbacks.py         # logging, checkpoints, promotion checks
+│   ├── evaluation/
+│   │   ├── evaluate.py          # metrics and baselines
+│   │   └── plots.py
+│   └── policy.py                # save, load, inference
+├── simulator/
+│   ├── server.py
+│   └── web/                     # index.html, css, js, local copy of three.js
+├── scripts/                     # view robot, benchmark speed
+├── tests/
+├── runs/                        # git-ignored
+└── results/                     # selected final policies and figures
+```
+
+---
+
+## 6. Environment definition
+
+### 6.1 Observations (30 values for 6 joints, 36 for 8)
+
+| Signal | Size | Purpose |
+|---|---|---|
+| Commanded forward speed | 1 | What to do |
+| Gravity direction in the torso frame | 3 | Tilt, without Euler-angle singularities |
+| Torso angular velocity | 3 | How fast it is tipping |
+| Torso linear velocity, body frame | 3 | Speed tracking |
+| Joint angles minus nominal | 6 | Leg pose |
+| Joint velocities | 6 | Leg motion |
+| Previous action | 6 | Allows smooth control |
+| Foot contacts (left, right) | 2 | Gait state |
+
+- Global x/y position and heading are excluded, so the policy cannot memorise places.
+- Torso linear velocity is known exactly in simulation, but a real robot would have to estimate it. We will state this as a limitation.
+- There is no clock or phase input. The rhythm has to emerge from learning.
+
+### 6.2 Actions
+
+`a ∈ [−1, 1]⁶`, mapped to `q_target = q_nominal + 0.5 rad × a`, clipped to joint limits. The network updates at 50 Hz; the PD motor runs at 250 Hz.
+
+**Consequence for honesty:** a zero action holds the nominal pose, and the robot may stand passively that way. Merely standing is therefore *not* evidence of learning. Balance is judged by push recovery compared with a zero-action baseline.
+
+### 6.3 Rewards
+
+Continuous terms are multiplied by the control period (0.02 s). Weights are starting points.
+
+| Term | Formula | Stand | Walk |
+|---|---|---:|---:|
+| Alive | 1 | +0.5 | +0.5 |
+| Speed tracking | exp(−(v_x − v_cmd)² / 0.1²) | +1.0 | +2.0 |
+| Upright | exp(−‖g_xy‖² / 0.05) | +1.0 | +0.5 |
+| Torso height | exp(−(h − h₀)² / 0.02²) | +0.5 | +0.2 |
+| Single support | 1 if exactly one foot is down and that phase has lasted < 0.35 s | 0 | +0.5 |
+| Foot slip | Σ ‖v_foot,xy‖² while in contact | −0.1 | −0.1 |
+| Sideways velocity | v_y² | −1.0 | −1.0 |
+| Yaw rate | ω_z² | −0.05 | −0.05 |
+| Roll/pitch rate | ω_x² + ω_y² | −0.02 | −0.02 |
+| Action change | ‖a_t − a_{t−1}‖² | −0.05 | −0.01, then raised |
+| Torque | ‖τ‖² | −0.1 | −0.1 |
+| Joint limits | distance past a soft limit | −1.0 | −1.0 |
+| Fall (once, not scaled) | 1 | −2.0 | −2.0 |
+
+Reasoning:
+
+- **Standing must not pay when walking is commanded.** At a 0.2 m/s command, a motionless robot gets only `exp(−4) ≈ 0.02` of the tracking reward. With a loose tolerance it could earn most of it by standing still.
+- **The time cap on single support** stops the robot collecting reward by balancing on one leg.
+- **No term rewards specific joint angles over time.** There is no reference motion. Alternating support is encouraged, but the joint movement that achieves it is learned.
+
+| Likely exploit | Sign | Response |
+|---|---|---|
+| Stands still | Speed near 0 | Tighten tracking tolerance; reduce alive reward |
+| Lunges forward and falls | High speed, short episodes | Increase fall penalty |
+| Shuffles or vibrates | Many tiny contacts | Reward foot clearance; raise action-change penalty |
+| Hops on one leg | Uneven left/right contact time | Add a symmetry measure or reward |
+
+If no alternating gait appears, the documented fallback is a gait clock input with a contact-*timing* reward. It would be disclosed in the report, and the policy would still generate all joint motion.
+
+### 6.4 Episode end
+
+| Condition | Type |
+|---|---|
+| Torso height < 60% of nominal | Terminated |
+| Tilt > 50° | Terminated |
+| Torso, thigh or shank touches the floor | Terminated |
+| Non-finite physics state | Terminated and logged as an error |
+| Time limit: 10 s standing, 20 s walking | **Truncated** |
+
+Truncation is not failure. SB3 needs the distinction to estimate the value of the unfinished episode; confusing the two teaches the agent that surviving is bad.
+
+**Reset:** nominal pose with small random joint offsets, tilt and velocity, widening by stage.
+
+---
+
+## 7. Training
+
+### 7.1 PPO starting configuration
+
+| Parameter | Value |
+|---|---|
+| Parallel environments | 1 (then benchmark 2 and 4) |
+| Samples per update | 8192 in total, divided among the environments |
+| Minibatch / epochs | 512 / 5 |
+| Learning rate | 3e-4, with `target_kl = 0.02` |
+| Discount γ / GAE λ | 0.99 / 0.95 |
+| Clip range / entropy coefficient | 0.2 / 0.0–0.005 |
+| Networks | Separate actor and critic, 2 × 128 |
+| Initial action std | ~0.35 (`log_std_init ≈ −1`) |
+| Device | CPU |
+
+### 7.2 Expected time
+
+| Throughput *(est., measured in M2)* | 5 M steps | 20 M steps |
+|---|---|---|
+| 1,500 steps/s | ~56 min | ~3.7 h |
+| 3,000 steps/s | ~28 min | ~1.9 h |
+| 5,000 steps/s | ~17 min | ~1.1 h |
+
+Rough training need *(est.)*: 1–3 M steps to stand, 10–30 M to walk. Reward tuning usually needs several attempts, so walking runs should go overnight.
+
+If measured speed is below 1,500 steps/s, we first profile the environment, then consider replacing worker processes with MuJoCo's multithreaded `rollout` module, which would also reduce RAM.
+
+### 7.3 Curriculum
+
+| Stage | Task | Promotion test (100 unseen episodes) |
+|---|---|---|
+| S0 Stand | Hold position from small random starts | ≥ 95% survive 10 s |
+| S1 Balance | S0 plus random pushes, increasing in strength | ≥ 90% survive **and** clearly better than zero-action |
+| S2 First steps | Command 0.10 m/s | ≥ 80% survive 10 s; mean speed ≥ 0.05 m/s; both feet alternate |
+| S3 Walk | Commands 0.10–0.25 m/s, 10% standing episodes | Walking criteria in Section 9 |
+| S4 Robust walk | Small pushes, friction and mass variation | ≥ 80% survive 20 s |
+
+Details that matter:
+
+- **Balance comes first** because an untrained robot that falls within half a second gathers almost no useful walking data.
+- **Exploration is reset between S1 and S2.** After standing is learned, the action noise becomes very small, and the robot may never try a step. We load the weights but restore the action std.
+- **Smoothness penalties rise late**, after stepping appears.
+- **Promotion depends on measured results**, not on step count.
+- **Ablation:** also train walking from scratch. This tests whether the curriculum really helps and gives the report a real experiment.
+
+---
+
+## 8. Interactive simulator
+
+**Server:** Python runs `BipedEnv` and the trained policy in real time and streams body poses over a WebSocket. **Browser:** Three.js interpolates and draws them.
+
+Running MuJoCo in the browser through WebAssembly is possible, since [official bindings](https://github.com/google-deepmind/mujoco/blob/main/wasm/README.md) exist. However, their README describes them as work in progress, and we would need a second copy of the control code. It is a possible extension if you want a shareable web page.
+
+**Interface:**
+
+- Full-screen dark 3D scene with shadows, a grid floor, and an orbit/follow camera
+- Controls: speed slider, push button, pause, reset, slow motion
+- **Policy selector: untrained / standing / walking / zero action.** This is the clearest live proof of learning
+- Live panel: speed against command, torso tilt, foot contacts, joint targets and torques
+- Training panel: learning curves read from the real run logs
+
+**Evidence that the policy is in control:** the page shows the checkpoint name and its hash. Pushing the robot changes its actions, and selecting the untrained policy makes the same robot fail.
+
+---
+
+## 9. Milestones and tests
+
+Each milestone ends with a demonstration and your approval.
+
+| # | Deliverable | Acceptance tests |
+|---|---|---|
+| **M0** Setup | `.venv`, pinned dependencies, test runner | All imports work; PyTorch is the CPU build |
+| **M1** Robot | Model and viewer script | Mass = 0.80 kg ± 1%; free fall matches `½gt²`; at rest, foot forces sum to `m·g` ± 2%; each joint moves in the right direction and respects limits; torque never exceeds `τ_max`; results agree with a smaller timestep |
+| **M2** Environment | Gymnasium environment and speed benchmark | `check_env` passes; same seed gives same trajectory; every reward term is unit tested; 100k random steps without NaN; steps/s and RAM recorded |
+| **M3** PPO pipeline | Train, save, resume, evaluate | Short run improves; reloaded policy gives identical actions |
+| **M4** Balance | S0 and S1 policies | Section 7.3 tests; push-recovery curve against zero-action |
+| **M5** Walking | Planar test, then S2 and S3 in 3D | Walking criteria below |
+| **M6** Simulator | Three.js interface | Real-time at 50 Hz; ≥ 30 FPS; matches offline evaluation from the same seed |
+| **M7** Results | S4, plots, ablation, README | Results reproducible from saved configurations |
+
+**Walking criteria** (100 episodes with unseen seeds, no exploration noise):
+
+- ≥ 80% survive the full 20 s
+- Mean speed within 30% of a 0.2 m/s command
+- Both feet repeatedly leave the ground and land, in alternation
+- Left/right stance time differs by less than 25%
+- Foot slip is small compared with distance travelled
+
+**Scientific method:**
+
+- Baselines: zero action, random actions, untrained network
+- At least 3 training seeds for headline results, showing the mean and the spread
+- Report failures and falls, not only the best video
+- Watch rendered rollouts at every stage, because reward can rise while behaviour is wrong
+
+---
+
+## 10. Risks
+
+### 8 GB RAM
+
+| Risk | Mitigation |
+|---|---|
+| Each extra worker process may load PyTorch: ~150–300 MB each *(est.)* | Start with 1 environment; measure RAM in M2 before trying 2 or 4 |
+| Chrome currently uses much of the RAM | Close it while training; do not run the simulator at the same time |
+| Swapping silently slows training | Log RAM and swap; stop if swap use keeps growing |
+| Logs and checkpoints accumulate | Save every ~500k steps; keep the best and the last few |
+
+PPO's own data is small: 8192 samples × 30 values × 4 bytes ≈ 1 MB. The processes use the memory, not the algorithm.
+
+### CPU-only training
+
+| Risk | Mitigation |
+|---|---|
+| Too few samples for a good gait | Small network, small task, position control, curriculum |
+| Laptop overheats and slows | Benchmark for 10 minutes, not 10 seconds; stay plugged in with good airflow |
+| Worker and PyTorch threads compete | One thread per worker; benchmark the learner's thread count |
+| Slow experiments discourage tuning | Test changes on short runs first; run long jobs overnight |
+| Long run interrupted | Checkpoints and resume from M3 onward |
+
+### Project
+
+| Risk | Likelihood | Mitigation |
+|---|---|---|
+| 6-joint robot cannot walk stably in 3D | **High** | Fixed budget, then hip roll (Section 4.2) |
+| Reward exploitation | High | Per-term logs, video checks, exploit table |
+| Policy exploits simulator errors | Medium | Realistic torque limits; timestep check in M1 |
+| Results vary by seed | Medium | At least 3 seeds |
+| Too much time spent on the UI | Medium | UI begins only after a policy walks |
+
+**Minimum successful result:** a policy that demonstrably balances under pushes, plus learned planar walking, shown in the simulator and clearly labelled.
+**Target result:** free 3D forward walking that meets the Section 9 criteria.
+
+---
+
+## 11. Proposed dependencies (not installed)
+
+| Package | Use |
+|---|---|
+| `mujoco`, `gymnasium`, `numpy` | Physics and environment |
+| `torch` (CPU build), `stable-baselines3` | Training |
+| `matplotlib`, `tensorboard`, `pyyaml`, `psutil` | Plots, logs, configuration, resource monitoring |
+| `pytest` | Tests |
+| `aiohttp` | Web server and WebSocket (M6 only) |
+| Three.js | Local file, no npm (M6 only) |
+
+---
+
+## 12. Approval requested (both items approved 2026-12-25)
+
+1. **Lateral balance:** accept the A → B → C approach in Section 4.2? The alternative is to start with 8 joints, which departs from the original specification but is the faster route to 3D walking.
+2. **M0 and M1:** create the virtual environment, install the dependencies for training and testing, then build and verify the robot model.
