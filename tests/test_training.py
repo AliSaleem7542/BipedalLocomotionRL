@@ -239,6 +239,8 @@ def test_persistent_exploration_trains_saves_and_resumes(tmp_path):
     config = runs.create_run(folder, "balance_capture", ppo, seed=0)
     model = train(folder, config, 512)
     assert model.use_sde and model.sde_sample_freq == 5
+    # The logged noise is that of the visited states, not of an emptied buffer.
+    assert 0.2 < float(rows(folder / "progress.csv")[-1]["action_std"]) < 0.8
     restored = resume_model(folder, runs.load_run(folder))
     assert restored.use_sde and np.array_equal(weights(restored), weights(model))
 

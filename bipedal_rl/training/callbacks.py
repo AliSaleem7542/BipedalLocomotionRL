@@ -94,6 +94,9 @@ class RunCallback(BaseCallback):
         return True
 
     def _on_rollout_end(self):
+        # Copied now, because SB3 empties the buffer before the progress row is written.
+        buffer = self.model.rollout_buffer.observations
+        self.visited = buffer[::16].reshape(-1, buffer.shape[-1]).copy()
         self.collected_at = time.perf_counter()
 
     def _on_training_end(self):
@@ -149,9 +152,8 @@ class RunCallback(BaseCallback):
 
     def _action_std(self):
         """Exploration noise at states from the latest rollout (it may depend on the state)."""
-        obs = self.model.rollout_buffer.observations[::16].reshape(-1, *self.model.observation_space.shape)
         with torch.no_grad():
-            distribution = self.model.policy.get_distribution(torch.as_tensor(obs))
+            distribution = self.model.policy.get_distribution(torch.as_tensor(self.visited))
         return float(distribution.distribution.stddev.mean())
 
     def _save(self):

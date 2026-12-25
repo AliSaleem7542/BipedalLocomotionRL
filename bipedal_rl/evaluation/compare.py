@@ -2,13 +2,17 @@
 
     python -m bipedal_rl.evaluation.compare runs/a runs/b runs/c
 
-Every policy faces the same 100 episodes of the plain `balance` stage, scored
+Every policy faces the same episodes of the plain `balance` stage, scored
 with the same reward whatever it was trained with, and the same controlled
 pushes of 1-4 N from 8 directions. Holding still is the baseline.
+
+100 episodes cannot separate survival rates less than ~10 points apart; use
+--episodes 400 before drawing conclusions.
 """
 import argparse
 import csv
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from math import comb
 from multiprocessing import get_context
 from pathlib import Path
@@ -16,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from .evaluate import (
-    frozen_controller, policy_controller, run_episodes, summarize, zero_controller)
+    TEST_SEED, frozen_controller, policy_controller, run_episodes, summarize, zero_controller)
 from .push_test import DIRECTIONS, push_test, push_trials
 
 FORCES = (1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0)
@@ -29,7 +33,7 @@ def sign_test(wins: int, losses: int) -> float:
     return min(1.0, 2 * sum(comb(n, i) for i in range(min(wins, losses) + 1)) / 2 ** n)
 
 
-def evaluate_run(folder: Path | None, starts: int):
+def evaluate_run(folder: Path | None, starts: int, episodes: int, seed: int):
     """All tests for one run, or for holding still when `folder` is None."""
     import torch
     from stable_baselines3 import PPO
@@ -45,9 +49,10 @@ def evaluate_run(folder: Path | None, starts: int):
         config = runs.load_run(folder)
         model = PPO.load(runs.find_checkpoint(folder), device="cpu")
         controllers = {"policy": policy_controller(model), "frozen": frozen_controller(model, config)}
-    episodes = {name: run_episodes(lambda: BipedEnv("balance", robot_config=config["robot"]), c, 100)
+    outcomes = {name: run_episodes(lambda: BipedEnv("balance", robot_config=config["robot"]), c,
+                                   episodes, seed, batch=20)
                 for name, c in controllers.items()}
-    return episodes, push_test(config, controllers, FORCES, starts)
+    return outcomes, push_test(config, controllers, FORCES, starts)
 
 
 def wins_losses(a, b):
@@ -60,10 +65,13 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("runs", type=Path, nargs="+")
     parser.add_argument("--starts", type=int, default=4, help="trials per force and direction")
+    parser.add_argument("--episodes", type=int, default=100)
+    parser.add_argument("--seed", type=int, default=TEST_SEED, help="seed of the first episode")
     args = parser.parse_args()
     folders = [None, *args.runs]
     with ProcessPoolExecutor(min(4, len(folders)), mp_context=get_context("spawn")) as pool:
-        results = list(pool.map(evaluate_run, folders, [args.starts] * len(folders)))
+        results = list(pool.map(partial(evaluate_run, starts=args.starts, episodes=args.episodes,
+                                        seed=args.seed), folders))
     names = [HOLD] + [f.name for f in args.runs]
     trials = push_trials(FORCES, args.starts)
     force = np.array([t[0] for t in trials])
@@ -72,7 +80,7 @@ def main():
     def survived(i, controller="policy"):
         return [r["survived"] for r in results[i][0][controller]]
 
-    print("100 identical episodes, no noise, plain balance reward\n")
+    print(f"{args.episodes} identical episodes, no noise, plain balance reward\n")
     print("| Policy | Survived | Pushes recovered | Reward | vs holding still (p) | vs own frozen pose (p) |")
     print("|---|---|---|---|---|---|")
     for i, name in enumerate(names):

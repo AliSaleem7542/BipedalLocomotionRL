@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4 in progress (500k trial done: reacts to pushes, but not established as better than holding still).
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4 in progress (balance beats holding still, but no policy steps to recover from strong forward/backward pushes).
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -403,7 +403,7 @@ So the S1 range of 2–6 N includes pushes that probably nothing can survive, mi
 | Holding still | 78% | **71%** | 55% | 86% | 86% |
 
 - **Against the frozen pose: better.** 9 episodes to 0, so the policy does use its sensors.
-- **Against holding still: not established.** 11 episodes to 4 (p ≈ 0.12). In controlled pushes it is better in 8 of 56 force/direction conditions, worse in 2 and equal in 46 (p ≈ 0.11). The gains are mostly diagonal; forward is worse.
+- **Against holding still: not established by this test.** 11 episodes to 4 (p ≈ 0.12). *A later test with 400 episodes did establish it; see Section 7.6.* In controlled pushes it is better in 8 of 56 force/direction conditions, worse in 2 and equal in 46 (p ≈ 0.11). The gains are mostly diagonal; forward is worse.
 - Survival without noise has been flat since ~60–110k steps. More steps alone are not the answer.
 
 **Underlying cause: the policy never discovers stepping** (`scripts/diagnose_balance.py`)
@@ -423,6 +423,36 @@ Every recovery the search found at 3.5–4 N forward or backward lifts the feet 
 3. Observations stay as they are: the state already contains tilt, velocities, joint angles and contacts.
 
 **Pass criterion:** beat holding still in the 100 paired episodes (p < 0.05), be no worse in any cardinal direction, and recover some 3.5–4 N forward and backward pushes. Then confirm with 3 seeds.
+
+### 7.6 M4 redesign trials: exploration and reward
+
+Two runs, each changing one thing from `balance_500k_1to4N` (same seed, 507,904 steps, same pushes):
+
+- `redesign_exploration`: SB3 state-dependent exploration, noise held for 0.1 s (`--sde`), starting strength matched to the plain noise at typical states.
+- `redesign_capture`: plain noise, plus the capture-point reward (stage `balance_capture`).
+
+| 400 fresh episodes, no noise, original reward | Survival | Pushes recovered | Reward | Against holding still | Against own frozen pose |
+|---|---|---|---|---|---|
+| Holding still | 59% | 83% | 22.88 | | |
+| Original 500k run | 69% | 88% | 24.45 | 58 to 17 (p < 0.001) | 49 to 1 |
+| Exploration | 69% | 87% | 24.40 | 66 to 26 (p < 0.001) | 117 to 0 |
+| Capture reward | 60% | 83% | 22.26 | 31 to 25 (p = 0.50) | 29 to 21 |
+
+| Controlled pushes recovered (28 per direction) | All 8 | Forward | Backward | Left | Right | 3.5–4 N forward/backward |
+|---|---|---|---|---|---|---|
+| Holding still | 78% | 71% | 57% | 86% | 86% | 0% |
+| Original 500k run | 87% | 57% | 61% | 86% | 100% | 0% |
+| Exploration | 87% | 57% | 68% | 86% | 86% | 0% |
+| Capture reward | 83% | 61% | 54% | 82% | 86% | 0% |
+
+- **Correction to 7.5:** with 400 episodes, the original run clearly beats holding still. 100 episodes were too few to show a 10-point difference.
+- **Neither redesign beats the original run** (exploration: 28 episodes to 29). Neither meets the pass criterion: all remain worse than holding still on forward pushes, and none recovers a 3.5–4 N forward or backward push without noise.
+- **Exploration fixed the cause it targeted, but the skill was not absorbed.** With its training noise, that policy now recovers 38–40% of 3.5 N and 19% of 4 N forward/backward pushes, against 0–2% before. Without noise it still recovers none. It also relies most on its sensors (117 to 0 against its frozen pose), and its validation survival was still rising at the end (76% at 115k steps, 84% at 508k).
+- **The capture reward did not help.** The run peaked at 344k steps (that checkpoint: 70% survival, equal to the original run) and then got worse.
+- One seed each, so small differences between runs mean little.
+- The noise level logged for `redesign_exploration` was wrong (computed on an emptied buffer) and has been blanked; the applied noise was 0.43 at the start and 0.33 at the end. Training was unaffected, and the logging is fixed.
+
+**Proposal:** drop the capture reward. Continue `redesign_exploration` for 1 M more steps, because it now experiences recoveries it can learn from and was still improving. Stop if it recovers no 3.5–4 N forward/backward pushes without noise by then. In that case move on to walking, where stepping is trained directly, and return to strong pushes with a policy that can already step.
 
 ---
 

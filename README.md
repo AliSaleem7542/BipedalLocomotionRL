@@ -3,7 +3,7 @@
 A small biped that learns to balance and walk with reinforcement learning (PPO) in MuJoCo.
 See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the design and roadmap.
 
-**Status:** M4 in progress. The balance policy reacts to pushes, but is not yet established as better than holding still.
+**Status:** M4 in progress. The balance policy beats holding still, but does not yet step to recover from strong forward or backward pushes.
 The robot stands because its motors hold a pose, not because it has learned to balance.
 
 ## Setup
@@ -36,13 +36,15 @@ python3 -m venv .venv
 .venv/bin/python -m bipedal_rl.evaluation.evaluate runs/balance_1
 .venv/bin/python -m bipedal_rl.evaluation.evaluate runs/balance_1 --checkpoint best --noise
 .venv/bin/python -m bipedal_rl.evaluation.push_test runs/balance_1   # controlled pushes
+.venv/bin/python -m bipedal_rl.evaluation.compare runs/a runs/b --episodes 400   # several runs
 .venv/bin/python -m bipedal_rl.evaluation.plots runs/balance_1       # learning curves
 .venv/bin/python scripts/push_feasibility.py                         # which pushes are survivable
 .venv/bin/python scripts/diagnose_balance.py runs/balance_1          # why strong pushes fail
 .venv/bin/tensorboard --logdir runs
 ```
 
-Stages: `stand`, `balance`, `first_steps`, `walk`. Ctrl+C saves before stopping.
+Add `--sde` when training for exploration noise that persists for 0.1 s.
+Stages: `stand`, `balance`, `balance_capture`, `first_steps`, `walk`. Ctrl+C saves before stopping.
 PPO settings are in `configs/ppo.yaml`. Each run folder keeps its own copy of all settings.
 
 Robot dimensions, motors, colours and the `hip_roll` / `planar` switches are in `configs/robot.yaml`.
