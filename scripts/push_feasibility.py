@@ -46,6 +46,7 @@ def simulate(robot, start, scale, plan, force):
 
 
 def search(robot, start, scale, force, rng):
+    """Joint-target plan that survives the push, or None if none was found."""
     shape = (KNOTS, robot.num_joints)
     for _ in range(RESTARTS):
         mean, std = np.zeros(shape), np.full(shape, 0.6)
@@ -56,10 +57,10 @@ def search(robot, start, scale, force, rng):
             for plan in plans:
                 scores.append(simulate(robot, start, scale, plan, force))
                 if scores[-1] > 0:
-                    return True
+                    return plan
             elite = plans[np.argsort(scores)[-ELITES:]]
             mean, std = elite.mean(axis=0), 0.8 * elite.std(axis=0) + 0.05
-    return False
+    return None
 
 
 def main():
@@ -83,7 +84,7 @@ def main():
             angle = math.radians(degrees)
             vector = force * math.cos(angle), force * math.sin(angle)
             found = search(robot, start, scale, vector, np.random.default_rng(0))
-            cells.append("possible" if found else "not found")
+            cells.append("possible" if found is not None else "not found")
         print(f"| {force:g} N | " + " | ".join(cells) + " |", flush=True)
 
 

@@ -3,7 +3,7 @@
 A small biped that learns to balance and walk with reinforcement learning (PPO) in MuJoCo.
 See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the design and roadmap.
 
-**Status:** M4 in progress. A 250k-step balance trial shows some learned reactions, but balance is not learned yet.
+**Status:** M4 in progress. The balance policy reacts to pushes, but is not yet established as better than holding still.
 The robot stands because its motors hold a pose, not because it has learned to balance.
 
 ## Setup
@@ -38,6 +38,7 @@ python3 -m venv .venv
 .venv/bin/python -m bipedal_rl.evaluation.push_test runs/balance_1   # controlled pushes
 .venv/bin/python -m bipedal_rl.evaluation.plots runs/balance_1       # learning curves
 .venv/bin/python scripts/push_feasibility.py                         # which pushes are survivable
+.venv/bin/python scripts/diagnose_balance.py runs/balance_1          # why strong pushes fail
 .venv/bin/tensorboard --logdir runs
 ```
 

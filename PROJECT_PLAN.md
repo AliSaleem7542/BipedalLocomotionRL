@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4 in progress (250k balance trial done, balance not yet learned).
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4 in progress (500k trial done: reacts to pushes, but not established as better than holding still).
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -325,7 +325,7 @@ Rough training need *(est.)*: 1–3 M steps to stand, 10–30 M to walk. Reward 
 | Stage | Task | Promotion test (100 unseen episodes) |
 |---|---|---|
 | S0 Stand | Hold position from small random starts | ≥ 95% survive 10 s |
-| S1 Balance | S0 plus random pushes, increasing in strength | ≥ 90% survive **and** clearly better than zero-action |
+| S1 Balance | S0 plus random 1–4 N pushes | ≥ 90% survive **and** clearly better than zero-action |
 | S2 First steps | Command 0.10 m/s | ≥ 80% survive 10 s; mean speed ≥ 0.05 m/s; both feet alternate |
 | S3 Walk | Commands 0.10–0.25 m/s, 10% standing episodes | Walking criteria in Section 9 |
 | S4 Robust walk | Small pushes, friction and mass variation | ≥ 80% survive 20 s |
@@ -335,7 +335,7 @@ Rough training need *(est.)*: 1–3 M steps to stand, 10–30 M to walk. Reward 
 | Stage | Zero action: survived / reward | Random actions: survived / mean time |
 |---|---|---|
 | S0 Stand | 100% / 29.9 | 0% / 0.75 s |
-| S1 Balance | **11%** / 12.9 | 0% / 0.81 s |
+| S1 Balance (2–6 N pushes; 1–4 N since M4: 67% / 24.7) | **11%** / 12.9 | 0% / 0.81 s |
 | S2 First steps | 100% / 19.3, at 0.00 m/s | 0% / 0.75 s |
 | S3 Walk | 100% / 34.2, at 0.00 m/s | 0% / 0.75 s |
 
@@ -379,6 +379,50 @@ Run `balance_250k`: 253,952 steps, seed 0, pushes of 2–6 N. 91.8 s including e
 So the S1 range of 2–6 N includes pushes that probably nothing can survive, mixed with recoverable ones the policy has not learned. The ≥ 90% survival target is not realistic for that range.
 
 **Proposal:** do not extend this setup to 2 M steps. Lower the pushes to 1–4 N, train 500k steps (~3 min), and continue only if the policy beats both the frozen pose and zero action at 3–4 N. Then raise the force in stages and confirm with 3 seeds.
+
+### 7.5 M4 trial: 500k steps with 1–4 N pushes
+
+**Diagnosis before training**
+
+- The reward is not the bottleneck. From the push onward, recovering is worth +5.55 (discounted) and falling −0.65, and the reward rate returns to its pre-push level once the robot is upright and still again. It was left unchanged.
+- The initial exploration noise (std 0.37) knocks over even a robot that holds still, in 1.5 s. Lower noise (0.20 and 0.11) was tested in 150k-step runs and did **not** give better noise-free policies (68% and 70% survival against 74%), so it was left unchanged too.
+- Only the push range changed, from 2–6 N to 1–4 N.
+
+**Result** (`balance_500k_1to4N`: 507,904 steps, seed 0, 193.5 s, 3,394 steps/s while training, peak 419 MiB, no swap, 71 °C at most)
+
+| 100 unseen episodes, no noise | Survival | Pushes recovered | Reward |
+|---|---|---|---|
+| Trained policy | 74% | 90% | 25.47 |
+| Frozen pose | 65% | 86% | 23.71 |
+| Holding still = untrained | 67% | 87% | 24.70 |
+
+| Controlled pushes recovered (56 per direction) | All 8 directions | Forward | Backward | Left | Right |
+|---|---|---|---|---|---|
+| Trained policy | 87% | 57% | 64% | 86% | 100% |
+| Frozen pose | 78% | 57% | 57% | 86% | 100% |
+| Holding still | 78% | **71%** | 55% | 86% | 86% |
+
+- **Against the frozen pose: better.** 9 episodes to 0, so the policy does use its sensors.
+- **Against holding still: not established.** 11 episodes to 4 (p ≈ 0.12). In controlled pushes it is better in 8 of 56 force/direction conditions, worse in 2 and equal in 46 (p ≈ 0.11). The gains are mostly diagonal; forward is worse.
+- Survival without noise has been flat since ~60–110k steps. More steps alone are not the answer.
+
+**Underlying cause: the policy never discovers stepping** (`scripts/diagnose_balance.py`)
+
+| Forward / backward push | Recovery by chance with training noise | If noise is held for 0.1 s |
+|---|---|---|
+| 3 N | 31% / 25% | 32% / 24% |
+| 3.5 N | 2% / 2% | 6% / 11% |
+| 4 N | 0% / 0% | 5% / 2% |
+
+Every recovery the search found at 3.5–4 N forward or backward lifts the feet for 0.3–0.9 s and moves them 3–13 cm. The reward pays these well (+3.4 to +3.9, against about −1.1 for falling), but PPO can only reinforce what it sometimes experiences, and noise that changes every 20 ms almost never produces a coordinated step.
+
+**Proposed redesign, one change at a time** (each 500k steps, ~3 min, same seed and tests)
+
+1. **Exploration:** time-correlated noise, using SB3's built-in state-dependent exploration (`use_sde`), so that random actions last long enough to form a step.
+2. **Reward:** a capture-point term that pays for getting the feet under the point where the robot is about to fall, `com + velocity · √(h/g)`. This gives useful feedback *during* a step, not only after surviving. It names no joint angles and no step timing.
+3. Observations stay as they are: the state already contains tilt, velocities, joint angles and contacts.
+
+**Pass criterion:** beat holding still in the 100 paired episodes (p < 0.05), be no worse in any cardinal direction, and recover some 3.5–4 N forward and backward pushes. Then confirm with 3 seeds.
 
 ---
 
