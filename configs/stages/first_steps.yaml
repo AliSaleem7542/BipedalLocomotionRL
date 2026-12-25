@@ -1,0 +1,5 @@
+# S2: slow forward walking.
+command:
+  speed: [0.10, 0.10]
+reward:
+  weights: {forward_velocity: 2.0, upright: 0.5, height: 0.2, single_support: 0.5, action_change: -0.01}

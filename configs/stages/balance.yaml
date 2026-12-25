@@ -1,0 +1,4 @@
+# S1: recover from pushes. The passive robot survives only 2.5-4 N (see M1).
+push:
+  force: [2.0, 6.0]
+reset_noise: {joint_pos: 0.1, joint_vel: 0.5, tilt: 4.0, velocity: 0.1}

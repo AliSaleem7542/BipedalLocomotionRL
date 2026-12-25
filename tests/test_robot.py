@@ -108,6 +108,42 @@ def test_zero_action_standing_is_stable_and_still(robot):
     assert robot.tilt < math.radians(3)
 
 
+def test_contact_readings_match_mujoco_during_random_motion(robot):
+    """The vectorised readings equal MuJoCo's own per-contact function."""
+    rng, wrench = np.random.default_rng(2), np.zeros(6)
+    feet = [robot.model.geom(f"{s}_foot").id for s in ("left", "right")]
+    seen_body = seen_feet = 0
+    for k in range(600):
+        if k % 60 == 0:
+            robot.reset()
+        robot.set_targets(rng.uniform(robot.joint_low, robot.joint_high))
+        robot.step()
+        expected, body = np.zeros(2), False
+        for i in range(robot.data.ncon):
+            geom = max(robot.data.contact[i].geom)   # the floor is geom 0
+            mujoco.mj_contactForce(robot.model, robot.data, i, wrench)
+            if geom in feet:
+                expected[feet.index(geom)] += wrench[0]
+            else:
+                body = True
+        assert robot.foot_forces() == pytest.approx(expected, abs=1e-9)
+        assert robot.body_touches_floor() == body
+        seen_body += body
+        seen_feet += expected.any()
+    assert seen_body > 20 and seen_feet > 20
+
+
+def test_all_readings_describe_the_same_instant(robot):
+    """Poses and forces must not lag behind the joint angles after a step."""
+    robot.set_targets(robot.nominal + 0.3)
+    robot.step()
+    before = robot.torso_height, robot.torso_velocity[0], robot.torques
+    mujoco.mj_forward(robot.model, robot.data)
+    after = robot.torso_height, robot.torso_velocity[0], robot.torques
+    for old, new in zip(before, after):
+        assert old == pytest.approx(new, abs=1e-9)
+
+
 # -- joints and motors -------------------------------------------------------
 def test_each_motor_drives_only_its_own_joint_to_target(robot):
     floating(robot)

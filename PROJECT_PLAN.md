@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 and M1 complete; M2 awaits approval.
+**Status:** approved 2026-12-25 with the adjustments below. M0, M1 and M2 complete; M3 awaits approval.
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -29,7 +29,7 @@ Main design decisions:
 | Physics | MuJoCo, 250 Hz physics, 50 Hz control | Fast on CPU; 50 Hz matches Microduck |
 | Action | Target joint angles into a PD motor model | Learns far faster than raw torque |
 | Policy | MLP, 2 × 128 units | Cheap on CPU, enough for this task |
-| Parallelism | 1 environment to start; 2 or 4 only if the benchmark supports it | 8 GB RAM, unequal cores |
+| Parallelism | 4 environments in one process (M2 benchmark) | 75% faster than 1 for 9 MiB more; worker processes were slower |
 | Simulator UI | Python runs physics and policy; browser only draws | One physics implementation, so the demo cannot differ from training |
 | Frontend tooling | Plain JavaScript modules, no build step | Node.js is not installed and not needed |
 
@@ -140,7 +140,7 @@ The robot file is generated from a configuration with `planar` and `hip_roll` sw
         ┌──────────────┼─────────────────┐
         ▼              ▼                 ▼
    PPO training    evaluation       simulator server (Python)
-   (SB3, 1-4 envs) + plots          MuJoCo + trained policy
+   (SB3, 4 envs)   + plots          MuJoCo + trained policy
         │              ▲                 │  WebSocket: poses, contacts, stats
         ▼              │                 ▼
    runs/<name>/ ───────┘            browser (Three.js): draws only
@@ -214,7 +214,7 @@ BipedalRL/
 
 ### 6.2 Actions
 
-`a ∈ [−1, 1]⁶`, mapped to `q_target = q_nominal + 0.5 rad × a`, clipped to joint limits. The network updates at 50 Hz; the PD motor runs at 250 Hz.
+`a ∈ [−1, 1]⁶`, mapped to `q_target = q_nominal + 0.5 rad × a` (0.25 rad for hip roll), clipped to joint limits. The network updates at 50 Hz; the PD motor runs at 250 Hz.
 
 **Consequence for honesty:** a zero action holds the nominal pose, and the robot may stand passively that way. Merely standing is therefore *not* evidence of learning. Balance is judged by push recovery compared with a zero-action baseline.
 
@@ -234,9 +234,12 @@ Continuous terms are multiplied by the control period (0.02 s). Weights are star
 | Yaw rate | ω_z² | −0.05 | −0.05 |
 | Roll/pitch rate | ω_x² + ω_y² | −0.02 | −0.02 |
 | Action change | ‖a_t − a_{t−1}‖² | −0.05 | −0.01, then raised |
+| Energy | Σ abs(τ · q̇), mean motor power in W | −0.02 | −0.02 |
 | Torque | ‖τ‖² | −0.1 | −0.1 |
 | Joint limits | distance past a soft limit | −1.0 | −1.0 |
 | Fall (once, not scaled) | 1 | −2.0 | −2.0 |
+
+The terms are grouped as upright posture (upright), balance (alive, height, roll/pitch rate), forward velocity (tracking, sideways, yaw), stepping (single support, slip), energy usage (energy, torque), control quality (action change, joint limits) and falling.
 
 Reasoning:
 
@@ -275,8 +278,8 @@ Truncation is not failure. SB3 needs the distinction to estimate the value of th
 
 | Parameter | Value |
 |---|---|
-| Parallel environments | 1 (then benchmark 2 and 4) |
-| Samples per update | 8192 in total, divided among the environments |
+| Environments | 4, sequential (`DummyVecEnv`); chosen from the M2 benchmark |
+| Samples per update | 8192 in total (2048 per environment) |
 | Minibatch / epochs | 512 / 5 |
 | Learning rate | 3e-4, with `target_kl = 0.02` |
 | Discount γ / GAE λ | 0.99 / 0.95 |
@@ -287,15 +290,22 @@ Truncation is not failure. SB3 needs the distinction to estimate the value of th
 
 ### 7.2 Expected time
 
-| Throughput *(est., measured in M2)* | 5 M steps | 20 M steps |
-|---|---|---|
-| 1,500 steps/s | ~56 min | ~3.7 h |
-| 3,000 steps/s | ~28 min | ~1.9 h |
-| 5,000 steps/s | ~17 min | ~1.1 h |
+**M2 benchmark** (median of 3 interleaved runs; "rollout" includes an untrained 2 × 128 policy choosing the actions, as PPO does while collecting data; memory is PSS, including PyTorch):
+
+| Joints | Layout | Envs | Env steps/s | Rollout steps/s | Memory (MiB) |
+|---|---|---|---|---|---|
+| 6 | sequential | 1 | 5,465 | 2,294 | 339 |
+| 6 | sequential | 2 | 5,770 | 3,134 | 342 |
+| **6** | **sequential** | **4** | **5,993** | **4,018** | **348** |
+| 6 | parallel processes | 2 | 4,386 | 2,315 | 683 |
+| 6 | parallel processes | 4 | 5,274 | 3,357 | 1,025 |
+| 8 | sequential | 1 | 5,344 | 2,274 | 339 |
+
+- **Decision: 4 sequential environments.** The gain comes from evaluating the policy once for 4 robots instead of once per robot.
+- One environment step costs so little that sending it to another process costs more than it saves.
+- At 4,018 steps/s, collecting 5 M steps takes ~21 min and 20 M takes ~83 min. **PPO's learning phase comes on top** and will be measured in M3, as will heating during long runs.
 
 Rough training need *(est.)*: 1–3 M steps to stand, 10–30 M to walk. Reward tuning usually needs several attempts, so walking runs should go overnight.
-
-If measured speed is below 1,500 steps/s, we first profile the environment, then consider replacing worker processes with MuJoCo's multithreaded `rollout` module, which would also reduce RAM.
 
 ### 7.3 Curriculum
 
@@ -306,6 +316,17 @@ If measured speed is below 1,500 steps/s, we first profile the environment, then
 | S2 First steps | Command 0.10 m/s | ≥ 80% survive 10 s; mean speed ≥ 0.05 m/s; both feet alternate |
 | S3 Walk | Commands 0.10–0.25 m/s, 10% standing episodes | Walking criteria in Section 9 |
 | S4 Robust walk | Small pushes, friction and mass variation | ≥ 80% survive 20 s |
+
+**Baselines without learning, measured in M2** (6 joints, 100 episodes per stage):
+
+| Stage | Zero action: survived / reward | Random actions: survived / mean time |
+|---|---|---|
+| S0 Stand | 100% / 29.9 | 0% / 0.75 s |
+| S1 Balance | **11%** / 12.9 | 0% / 0.81 s |
+| S2 First steps | 100% / 19.3, at 0.00 m/s | 0% / 0.75 s |
+| S3 Walk | 100% / 34.2, at 0.00 m/s | 0% / 0.75 s |
+
+S0 is solved without learning, so passing it proves nothing. S1 is a real balance test. In S2 and S3, survival alone proves nothing either; speed and alternating steps are what count.
 
 Details that matter:
 
@@ -373,7 +394,7 @@ Each milestone ends with a demonstration and your approval.
 
 | Risk | Mitigation |
 |---|---|
-| Each extra worker process may load PyTorch: ~150–300 MB each *(est.)* | Start with 1 environment; measure RAM in M2 before trying 2 or 4 |
+| Worker processes add ~170 MiB each (measured) | Use 4 sequential environments: 348 MiB in total |
 | Chrome currently uses much of the RAM | Close it while training; do not run the simulator at the same time |
 | Swapping silently slows training | Log RAM and swap; stop if swap use keeps growing |
 | Logs and checkpoints accumulate | Save every ~500k steps; keep the best and the last few |

@@ -1,0 +1,73 @@
+"""Reward terms as pure functions of one time step.
+
+`reward_terms` returns unweighted values; `weighted_reward` applies the stage
+weights. No term refers to a reference motion or to time-dependent joint angles.
+
+    upright posture    upright
+    balance            alive, height, tilt_rate
+    forward velocity   forward_velocity, lateral_velocity, yaw_rate
+    stepping           single_support, foot_slip
+    energy usage       energy, torque
+    control quality    action_change, joint_limit
+    falling            fall
+"""
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+
+@dataclass
+class StepState:
+    """Everything the reward may depend on."""
+    command: float                # commanded forward speed, m/s
+    velocity: np.ndarray          # (forward, left) speed, m/s
+    angular_velocity: np.ndarray  # torso frame, rad/s
+    gravity_dir: np.ndarray       # unit vector, torso frame
+    height_error: float           # torso height minus nominal, m
+    foot_contact: np.ndarray      # (left, right) booleans
+    foot_speed: np.ndarray        # (left, right) horizontal speed, m/s
+    support_time: float           # s since the contact pattern last changed
+    mean_power: float             # sum of |torque * speed| over the motors, W
+    mean_square_torque: float     # sum over the motors, (N*m)^2
+    action: np.ndarray
+    previous_action: np.ndarray
+    joint_limit_excess: float     # rad beyond the soft limits, summed
+    fallen: bool
+
+
+def _closeness(error: float, tolerance: float) -> float:
+    """1 at zero error, falling smoothly to 0."""
+    return math.exp(-((error / tolerance) ** 2))
+
+
+def reward_terms(s: StepState, tolerance: dict) -> dict[str, float]:
+    wx, wy, wz = s.angular_velocity
+    gx, gy, _ = s.gravity_dir
+    one_foot = bool(s.foot_contact[0]) != bool(s.foot_contact[1])
+    change = s.action - s.previous_action
+    return {
+        "alive": float(not s.fallen),
+        "upright": _closeness(math.hypot(gx, gy), tolerance["upright"]),
+        "height": _closeness(s.height_error, tolerance["height"]),
+        "tilt_rate": wx * wx + wy * wy,
+        "forward_velocity": _closeness(s.velocity[0] - s.command, tolerance["velocity"]),
+        "lateral_velocity": s.velocity[1] ** 2,
+        "yaw_rate": wz * wz,
+        # Stepping only pays when asked to walk, and only for short phases, so
+        # the robot cannot collect it by balancing on one leg.
+        "single_support": float(one_foot and s.command > 0
+                                and s.support_time < tolerance["support_time"]),
+        "foot_slip": float(np.sum(s.foot_speed ** 2 * s.foot_contact)),
+        "energy": s.mean_power,
+        "torque": s.mean_square_torque,
+        "action_change": float(change @ change),
+        "joint_limit": s.joint_limit_excess,
+        "fall": float(s.fallen),
+    }
+
+
+def weighted_reward(terms: dict[str, float], weights: dict, dt: float) -> dict[str, float]:
+    """Contribution of each term. Rates are multiplied by dt; a fall is paid once."""
+    return {name: float(value * weights[name] * (1.0 if name == "fall" else dt))
+            for name, value in terms.items()}

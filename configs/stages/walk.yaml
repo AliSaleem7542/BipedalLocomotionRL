@@ -1,0 +1,7 @@
+# S3: walk at a commanded speed, or stand when told to.
+episode_seconds: 20.0
+command:
+  speed: [0.10, 0.25]
+  stand_probability: 0.1
+reward:
+  weights: {forward_velocity: 2.0, upright: 0.5, height: 0.2, single_support: 0.5, action_change: -0.01}

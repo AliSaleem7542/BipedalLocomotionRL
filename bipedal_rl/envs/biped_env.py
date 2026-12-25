@@ -1,0 +1,181 @@
+"""Gymnasium environment for the biped.
+
+Action: Box(-1, 1, (n,)), n = 6 or 8 joints in `robot.joint_names` order.
+    joint target = nominal angle + action_scale * action; motors track it for 20 ms.
+
+Observation: Box(-clip, clip, (12 + 3n,)), float32, scaled by fixed constants:
+    commanded forward speed           1
+    gravity direction (torso frame)   3
+    torso linear velocity             3
+    torso angular velocity            3
+    joint angles minus nominal        n
+    joint velocities                  n
+    previous action                   n
+    foot contacts (left, right)       2
+Global position and heading are deliberately absent.
+
+terminated: the robot fell (see terminations.py). truncated: time ran out.
+"""
+import math
+
+import gymnasium as gym
+import numpy as np
+
+from ..robot import Biped, load_config
+from .config import load_stage
+from .rewards import StepState, reward_terms, weighted_reward
+from .terminations import fall_reason
+
+
+class BipedEnv(gym.Env):
+    metadata = {"render_modes": []}
+
+    def __init__(self, stage="stand", *, hip_roll=None, planar=None, config=None):
+        """`config` replaces the settings that would be loaded for `stage`."""
+        self.cfg = config if config is not None else load_stage(stage)
+        self.robot = robot = Biped(load_config(hip_roll=hip_roll, planar=planar))
+        self.dt = robot.substeps * robot.model.opt.timestep
+        self.max_steps = round(self.cfg["episode_seconds"] / self.dt)
+
+        n = robot.num_joints
+        joint_types = [name.split("_", 1)[1] for name in robot.joint_names]
+        self._action_scale = np.array([self.cfg["action_scale"][j] for j in joint_types])
+        middle = (robot.joint_low + robot.joint_high) / 2
+        half = ((robot.joint_high - robot.joint_low) / 2
+                * self.cfg["reward"]["tolerance"]["joint_limit"])
+        self._soft_low, self._soft_high = middle - half, middle + half
+
+        obs = self.cfg["observation"]
+        scale = obs["scale"]
+        self._obs_scale = np.concatenate([
+            [scale["command"]], np.ones(3), np.full(3, scale["linear_velocity"]),
+            np.full(3, scale["angular_velocity"]), np.ones(n),
+            np.full(n, scale["joint_velocity"]), np.ones(n), np.ones(2)])
+        self.observation_space = gym.spaces.Box(
+            -obs["clip"], obs["clip"], (len(self._obs_scale),), np.float32)
+        self.action_space = gym.spaces.Box(-1.0, 1.0, (n,), np.float32)
+        self._running = False
+
+    # -- Gymnasium API ------------------------------------------------------
+    def reset(self, *, seed=None, options=None):
+        """options={"command": speed} fixes the commanded speed."""
+        super().reset(seed=seed)
+        rng, robot, n = self.np_random, self.robot, self.robot.num_joints
+        noise = self.cfg["reset_noise"]
+        tilt = math.radians(noise["tilt"])
+        joints = robot.nominal + rng.uniform(-1, 1, n) * noise["joint_pos"]
+        robot.reset(np.clip(joints, robot.joint_low, robot.joint_high),
+                    roll=rng.uniform(-tilt, tilt), pitch=rng.uniform(-tilt, tilt),
+                    velocity=rng.uniform(-1, 1, 2) * noise["velocity"],
+                    joint_vel=rng.uniform(-1, 1, n) * noise["joint_vel"])
+
+        command = self.cfg["command"]
+        speed = rng.uniform(*command["speed"])
+        self.command = 0.0 if rng.random() < command["stand_probability"] else float(speed)
+        if options and "command" in options:
+            self.command = float(options["command"])
+
+        self._steps = 0
+        self._action = np.zeros(n)
+        self._contact = self._foot_contact()
+        self._support_time = 0.0
+        self._push_end = None
+        self._next_push = self._schedule_push()
+        self._running = True
+        self._obs = self._observe()
+        return self._obs.copy(), {"command": self.command}
+
+    def step(self, action):
+        if not self._running:
+            raise RuntimeError("call reset() before step(): no episode is running")
+        action = np.asarray(action, dtype=float)
+        if action.shape != self.action_space.shape or not np.isfinite(action).all():
+            raise ValueError(f"action must be {self.action_space.shape} finite numbers, "
+                             f"got {action!r}")
+        action = np.clip(action, -1.0, 1.0)
+        previous, self._action = self._action, action
+
+        self._update_push()
+        self.robot.set_targets(self.robot.nominal + self._action_scale * action)
+        self.robot.step()
+        self._steps += 1
+
+        reason = fall_reason(self.robot)
+        terminated = reason is not None
+        truncated = not terminated and self._steps >= self.max_steps
+        self._running = not (terminated or truncated)
+        info = {"command": self.command, "fall_reason": reason}
+        reward_cfg = self.cfg["reward"]
+
+        if reason == "invalid_state":
+            # Nothing measured from a diverged simulation is usable: return the
+            # last valid observation and only the fall penalty.
+            terms = {name: 0.0 for name in reward_cfg["weights"]} | {"fall": 1.0}
+        else:
+            contact = self._foot_contact()
+            same = np.array_equal(contact, self._contact)
+            self._support_time = self._support_time + self.dt if same else 0.0
+            self._contact = contact
+            state = self._step_state(previous, terminated)
+            terms = reward_terms(state, reward_cfg["tolerance"])
+            self._obs = self._observe()
+            info["velocity"] = float(state.velocity[0])
+            info["power"] = state.mean_power
+        parts = weighted_reward(terms, reward_cfg["weights"], self.dt)
+        info["reward_terms"] = parts
+        return self._obs.copy(), sum(parts.values()), terminated, truncated, info
+
+    # -- internals ----------------------------------------------------------
+    def _foot_contact(self):
+        return self.robot.foot_forces() > self.cfg["contact_threshold"]
+
+    def _observe(self):
+        robot = self.robot
+        linear, angular = robot.torso_velocity
+        raw = np.concatenate([
+            [self.command], robot.gravity_dir, linear, angular,
+            robot.joint_pos - robot.nominal, robot.joint_vel, self._action, self._contact])
+        clip = self.cfg["observation"]["clip"]
+        return np.clip(raw * self._obs_scale, -clip, clip).astype(np.float32)
+
+    def _step_state(self, previous_action, fallen):
+        robot, q = self.robot, self.robot.joint_pos
+        excess = np.maximum(q - self._soft_high, 0) + np.maximum(self._soft_low - q, 0)
+        return StepState(
+            command=self.command,
+            velocity=robot.heading_velocity,
+            angular_velocity=robot.torso_velocity[1],
+            gravity_dir=robot.gravity_dir,
+            height_error=robot.torso_height - robot.nominal_height,
+            foot_contact=self._contact,
+            foot_speed=robot.foot_speeds(),
+            support_time=self._support_time,
+            mean_power=robot.mean_power,
+            mean_square_torque=robot.mean_square_torque,
+            action=self._action,
+            previous_action=previous_action,
+            joint_limit_excess=float(excess.sum()),
+            fallen=fallen,
+        )
+
+    def _schedule_push(self):
+        """Step index of the next push, or None when pushes are disabled."""
+        push = self.cfg["push"]
+        if push["force"][1] <= 0:
+            return None
+        return self._steps + round(self.np_random.uniform(*push["interval"]) / self.dt)
+
+    def _update_push(self):
+        if self._steps == self._push_end:
+            self.robot.set_push((0, 0, 0))
+            self._push_end = None
+            self._next_push = self._schedule_push()
+        elif self._steps == self._next_push:
+            push = self.cfg["push"]
+            force = self.np_random.uniform(*push["force"])
+            if self.robot.cfg["variant"]["planar"]:
+                angle = self.np_random.choice([0.0, math.pi])
+            else:
+                angle = self.np_random.uniform(-math.pi, math.pi)
+            self.robot.set_push((force * math.cos(angle), force * math.sin(angle), 0))
+            self._push_end = self._steps + max(1, round(push["duration"] / self.dt))
