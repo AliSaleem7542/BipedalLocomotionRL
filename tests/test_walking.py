@@ -155,14 +155,42 @@ def test_curriculum_moves_up_only_when_mastered_and_survives_resuming(warm, monk
     monkeypatch.setattr(callbacks, "summarize_gait", lambda results: good)
     monkeypatch.setattr(callbacks, "summarize", lambda results: {
         "episodes": 2, "survival": 1.0, "seconds": 10.0, "reward": 1.0, "speed": 0.1, "command": 0.1})
-    train(folder, config, 2048, resume=True)
+    train(folder, config, 2560, resume=True)
     with (folder / "curriculum.csv").open(newline="") as f:
-        levels = [(int(r["level"]), r["promoted"]) for r in csv.DictReader(f)][-4:]
-    assert levels == [(1, "True"), (2, "True"), (3, "False"), (3, "False")]   # the last one stays
+        levels = [(int(r["level"]), r["promoted"]) for r in csv.DictReader(f)][-5:]
+    assert levels == [(1, "True"), (2, "True"), (3, "True"), (4, "False"), (4, "False")]
 
     callback = callbacks.RunCallback(folder, config)
     model = resume_model(folder, config)
     callback.init_callback(model)
     callback._start_curriculum(model.num_timesteps)
-    assert callback.level == 2
-    assert model.get_env().get_attr("_next_cfg")[0]["push"]["force"] == [1.0, 2.0]
+    assert callback.level == 3   # the last level stays
+    assert model.get_env().get_attr("_next_cfg")[0]["push"]["force"] == [1.0, 3.0]
+
+
+def test_levels_the_starting_policy_masters_are_skipped_at_once(warm, monkeypatch):
+    _, folder, config = warm
+    monkeypatch.setattr(callbacks, "summarize_gait", lambda results: {
+        "steps_per_10s": 20.0, "alternation": 0.9, "speed_ratio": 0.9, "walk_speed": 0.1})
+    train(folder, config, 512)
+    with (folder / "curriculum.csv").open(newline="") as f:
+        levels = [(int(r["steps"]), int(r["level"])) for r in csv.DictReader(f)]
+    assert levels == [(0, 1), (0, 2), (0, 3), (0, 4), (512, 4)]
+
+
+def test_best_checkpoint_is_chosen_on_the_hardest_level(warm, monkeypatch):
+    _, folder, config = warm
+    hardest = iter([5.0, 9.0, 7.0])   # at steps 0, 512 and 1024
+    original = callbacks.RunCallback._run_level
+
+    def run_level(self, level, episodes, seed):
+        results = original(self, level, episodes, seed)
+        if level == -1:
+            reward = next(hardest)
+            results = [r | {"reward": reward} for r in results]
+        return results
+
+    monkeypatch.setattr(callbacks.RunCallback, "_run_level", run_level)
+    train(folder, config, 1024)
+    best = PPO.load(runs.find_checkpoint(folder, "best"), device="cpu")
+    assert best.num_timesteps == 512

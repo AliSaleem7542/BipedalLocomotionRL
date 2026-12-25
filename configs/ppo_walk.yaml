@@ -8,3 +8,5 @@ push_validation:                # all main directions: forward/backward alone hi
   forces: [2.0, 3.0]
   directions: [forward, left, backward, right]
   walking: true                 # pushed while commanded to walk
+
+eval_episodes: 100              # they also choose the best checkpoint, on the hardest level

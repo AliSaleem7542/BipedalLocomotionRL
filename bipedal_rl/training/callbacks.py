@@ -82,13 +82,16 @@ class RunCallback(BaseCallback):
         self.best = -np.inf
         if self.evaluations.path.exists():
             with self.evaluations.path.open(newline="") as f:
-                self.best = max((float(r["reward"]) for r in csv.DictReader(f)), default=-np.inf)
+                self.best = max((float(r.get("final_level_reward") or r["reward"])
+                                 for r in csv.DictReader(f)), default=-np.inf)
         self.process = psutil.Process()
         self.process.cpu_percent()   # starts the measurement
         self.collected_at = None   # set while an update awaits its progress row
         if step == 0:
             self._save()
             self._evaluate()
+            while self.level != getattr(self, "_judged_level", self.level):
+                self._judge_level(step)   # skip every level the starting policy masters
         elif self.ppo["early_stopping"]["patience"] and step not in validated:
             self._evaluate()   # the reference that further training must beat
 
@@ -202,10 +205,8 @@ class RunCallback(BaseCallback):
 
     def _judge_level(self, step):
         """Move to the next level once the current one is mastered without noise."""
-        rule = self.curriculum
-        level = merge(self.config["env"], rule["levels"][self.level])
-        results = run_episodes(lambda: BipedEnv(config=level, robot_config=self.config["robot"]),
-                               policy_controller(self.model), rule["episodes"], LEVEL_SEED, gait=True)
+        rule, self._judged_level = self.curriculum, self.level
+        results = self._run_level(self.level, rule["episodes"], LEVEL_SEED)
         summary = summarize(results) | summarize_gait(results)
         mastered = bool(summary["survival"] >= rule["min_survival"]
                         and summary["speed_ratio"] >= rule["min_speed_ratio"]
@@ -224,6 +225,11 @@ class RunCallback(BaseCallback):
         if promoted:
             self.level += 1
             self.training_env.env_method("set_level", rule["levels"][self.level])
+
+    def _run_level(self, level, episodes, first_seed):
+        settings = merge(self.config["env"], self.curriculum["levels"][level])
+        return run_episodes(lambda: BipedEnv(config=settings, robot_config=self.config["robot"]),
+                            policy_controller(self.model), episodes, first_seed, gait=True)
 
     def _push_validation(self, controller):
         """Recovered share per force (rows) and direction (columns)."""
@@ -254,16 +260,25 @@ class RunCallback(BaseCallback):
         results = run_episodes(partial(runs.make_env, self.config), policy_controller(self.model),
                                self.ppo["eval_episodes"], VALIDATION_SEED, gait=walking)
         summary, gait = summarize(results), summarize_gait(results)
+        score, final = summary["reward"], {}
+        if self.curriculum["levels"]:
+            # The best checkpoint is the one that does best on the hardest level,
+            # which needs every skill, not on the easy fixed task.
+            hardest = summarize(self._run_level(-1, self.ppo["eval_episodes"], VALIDATION_SEED))
+            score = hardest["reward"]
+            final = {"final_level_reward": score, "final_level_survival": hardest["survival"]}
         self.evaluations.write({"steps": step} | {
-            k: summary[k] for k in ("episodes", "survival", "seconds", "reward", "speed", "command")} | gait)
+            k: summary[k] for k in ("episodes", "survival", "seconds", "reward", "speed", "command")} | gait | final)
         self.last_eval = step
-        if summary["reward"] > self.best:
-            self.best = summary["reward"]
+        if score > self.best:
+            self.best = score
             runs.save_model(self.model, self.folder / "checkpoints" / "best.zip")
         print(f"{step:>10,} steps  EVALUATION without noise: reward {summary['reward']:.2f}, "
               f"episode {summary['seconds']:.2f} s, survival {summary['survival']:.0%}"
               + (f", speed {gait['walk_speed']:+.3f} m/s, {gait['steps_per_10s']:.1f} forward steps "
-                 f"per 10 s, {gait['alternation']:.0%} alternating" if gait else ""), flush=True)
+                 f"per 10 s, {gait['alternation']:.0%} alternating" if gait else "")
+              + (f"; hardest level: reward {score:.2f}, survival {final['final_level_survival']:.0%}"
+                 if final else ""), flush=True)
 
         recovered, rule = self._push_validation(policy_controller(self.model)), self.ppo["push_validation"]
         row, text = {"steps": step}, []

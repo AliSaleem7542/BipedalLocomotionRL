@@ -674,6 +674,23 @@ Commanded 0 / 0.05 / 0.10 / 0.15 / 0.20 m/s, it walks at 0.00 / 0.02 / 0.08 / 0.
 - **Slow commands are undershot** (0.02 at 0.05 m/s, 0.083 at 0.10 m/s), and 0.20 m/s is beyond the trained range.
 - **Limits:** one training seed, flat floor.
 
+### 7.16 M5: fourth walking trial, set up before training
+
+`walk_trial4_500k`: one seed, 499,712 steps, starting from the best checkpoint of 7.15 (sha256 `0bc66885b1b3`). Rewards and PPO settings are unchanged.
+
+- **New curriculum level 4:** 0.10–0.20 m/s, 25% standing episodes, pushes of 1–3 N. Before training, the starting policy survives 55% of its episodes without noise (standing still: 93%, but without walking).
+- **Levels already mastered are skipped at step 0**, by the same noise-free test as before, so that the training goes to the new level.
+- **The best checkpoint is now chosen on level 4** (100 validation episodes, highest reward). The fixed 0.10 m/s task used so far is already solved and would favour checkpoints without the new skills.
+
+**Targets, for the best checkpoint on unseen episodes:**
+
+1. The five marks of 7.14 still hold at 0.10 m/s.
+2. ≥ 80% survive 10 s at 0.15 and at 0.20 m/s.
+3. The balance task (1–4 N pushes while standing) is survived by ≥ 80%; it was 57% in 7.15 and is 69.5% for holding still.
+4. ≥ 80% of 3 N pushes are recovered while walking.
+
+The walking criteria of Section 9 (20 s at 0.20 m/s) are reported as well.
+
 ---
 
 ## 8. Interactive simulator

@@ -17,3 +17,7 @@ curriculum:
     # Faster, with stronger pushes.
     - command: {speed: [0.10, 0.15], stand_probability: 0.1}
       push: {force: [1.0, 2.0]}
+    # Up to twice the first speed. More standing episodes and stronger pushes, because
+    # the third trial lost part of its standing balance against pushes above 2 N.
+    - command: {speed: [0.10, 0.20], stand_probability: 0.25}
+      push: {force: [1.0, 3.0]}
