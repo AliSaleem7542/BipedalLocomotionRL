@@ -1,4 +1,6 @@
-# S1: recover from pushes. The passive robot survives only 2.5-4 N (see M1).
+# S1: recover from pushes. A search finds a recovery in every direction up to 4 N,
+# but not for sideways pushes of 5 N (scripts/push_feasibility.py). Holding still
+# survives only part of this range.
 push:
-  force: [2.0, 6.0]
+  force: [1.0, 4.0]
 reset_noise: {joint_pos: 0.1, joint_vel: 0.5, tilt: 4.0, velocity: 0.1}

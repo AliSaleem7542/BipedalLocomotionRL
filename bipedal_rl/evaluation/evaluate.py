@@ -31,6 +31,32 @@ def policy_controller(model, noise=False):
     return lambda obs, n: model.predict(obs, deterministic=not noise)[0]
 
 
+def frozen_controller(model, config, episodes=5, first_seed=39_900):
+    """Holds the average action the policy uses while standing undisturbed.
+
+    Same stance as the policy, but no reactions: if the policy does no better
+    than this, it is not using its sensors to balance.
+    """
+    from .. import runs
+
+    policy, actions = policy_controller(model), []
+
+    def record(obs, n):
+        actions.append(policy(obs, n))
+        return actions[-1]
+
+    run_episodes(lambda: runs.make_env(config, "stand"), record, episodes, first_seed)
+    mean = np.concatenate(actions).mean(axis=0)
+    return lambda obs, n: np.tile(mean, (len(obs), 1))
+
+
+def compare_pairs(policy: list, other: list) -> str:
+    """Trials (same seeds) that only one of two controllers survived."""
+    policy, other = np.asarray(policy, bool), np.asarray(other, bool)
+    return (f"only the policy survived {(policy & ~other).sum()}, "
+            f"only the other {(other & ~policy).sum()}")
+
+
 def run_episodes(make_env, controller, episodes, first_seed=TEST_SEED, batch=10,
                  options=None):
     """Run seeded episodes, several robots at a time to share network calls.
@@ -58,7 +84,7 @@ def run_episodes(make_env, controller, episodes, first_seed=TEST_SEED, batch=10,
                 record["distance"] += info.get("velocity", 0.0) * env.dt
                 if terminated or truncated:
                     record |= {"survived": truncated, "fall_reason": info["fall_reason"],
-                               "seconds": record["steps"] * env.dt}
+                               "pushes": info["pushes"], "seconds": record["steps"] * env.dt}
                     record["speed"] = record["distance"] / record["seconds"]
                     results.append(record)
                 else:
@@ -70,18 +96,22 @@ def run_episodes(make_env, controller, episodes, first_seed=TEST_SEED, batch=10,
 def summarize(results) -> dict:
     def mean(key):
         return float(np.mean([r[key] for r in results]))
-    return {"episodes": len(results), "survival": mean("survived"), "seconds": mean("seconds"),
+    pushes = sum(r["pushes"] for r in results)
+    # Every push is recovered except the last one before a fall.
+    failed = sum(not r["survived"] and r["pushes"] > 0 for r in results)
+    return {"episodes": len(results), "recovery": 1 - failed / pushes if pushes else float("nan"), "survival": mean("survived"), "seconds": mean("seconds"),
             "reward": mean("reward"), "speed": mean("speed"), "command": mean("command"),
             "falls": dict(Counter(r["fall_reason"] for r in results if r["fall_reason"]))}
 
 
-TABLE_HEADER = ("| Controller | Survived | Episode (s) | Reward | Speed (m/s) | Falls |\n"
-                "|---|---|---|---|---|---|")
+TABLE_HEADER = ("| Controller | Survived | Pushes recovered | Episode (s) | Reward | Speed (m/s) | Falls |\n"
+                "|---|---|---|---|---|---|---|")
 
 
 def table_row(name, s):
     falls = ", ".join(f"{k} {v}" for k, v in s["falls"].items()) or "none"
-    return (f"| {name} | {s['survival']:.0%} | {s['seconds']:.2f} | {s['reward']:.2f} "
+    recovery = "-" if np.isnan(s["recovery"]) else f"{s['recovery']:.0%}"
+    return (f"| {name} | {s['survival']:.0%} | {recovery} | {s['seconds']:.2f} | {s['reward']:.2f} "
             f"| {s['speed']:+.3f} | {falls} |")
 
 
@@ -114,12 +144,19 @@ def main():
     print(f"stage {args.stage or config['stage']}, {args.episodes} unseen episodes, "
           f"{'with' if args.noise else 'no'} exploration noise\n")
     print(TABLE_HEADER)
+    survived = {}
     for name, controller in (("**trained policy**", policy_controller(model, args.noise)),
+                             ("frozen pose", frozen_controller(model, config)),
                              ("untrained network", policy_controller(untrained, args.noise)),
                              ("zero action", zero_controller),
                              ("random action", random_controller())):
         results = run_episodes(partial(runs.make_env, config, args.stage), controller, args.episodes)
         print(table_row(name, summarize(results)), flush=True)
+        survived[name] = [r["survived"] for r in results]
+    trained = survived.pop("**trained policy**")
+    print("\nidentical episodes, trained policy against:")
+    for name, other in survived.items():
+        print(f"  {name}: {compare_pairs(trained, other)}")
 
 
 if __name__ == "__main__":

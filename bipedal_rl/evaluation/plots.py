@@ -70,15 +70,20 @@ def plot_learning_curves(folder: Path) -> Path:
     return path
 
 
-def plot_push_recovery(folder: Path, forces, recovered: dict) -> Path:
-    fig, ax = plt.subplots(figsize=(7, 4.2))
-    _style(ax, "Pushes recovered, by strength (8 directions)", percent=True)
-    for (name, values), color in zip(recovered.items(), (BLUE, ORANGE, AQUA)):
-        ax.plot(forces, values, color=color, linewidth=2, marker="o", markersize=7,
-                markeredgecolor="white", label=name)
-    ax.set_xlabel("push force (N), for 0.1 s", fontsize=9, color=MUTED)
-    ax.legend(frameon=False, fontsize=9, labelcolor=INK)
-    fig.tight_layout()
+def plot_push_recovery(folder: Path, forces, by_force: dict, directions, by_direction: dict) -> Path:
+    fig, (left, right) = plt.subplots(1, 2, figsize=(13, 4.6), width_ratios=(1, 1.5))
+    _style(left, "Pushes recovered, by strength (all directions)", percent=True)
+    _style(right, "Pushes recovered, by direction (all strengths)", percent=True)
+    for i, (name, color) in enumerate(zip(by_force, (BLUE, ORANGE, AQUA))):
+        left.plot(forces, by_force[name], color=color, linewidth=2, marker="o", markersize=7,
+                  markeredgecolor="white", label=name)
+        right.bar(np.arange(len(directions)) + (i - 1) * 0.26, by_direction[name], width=0.23,
+                  color=color)
+    left.set_xlabel("push force (N), for 0.1 s", fontsize=9, color=MUTED)
+    right.set_xticks(range(len(directions)), [d.replace("-", "-\n") for d in directions])
+    fig.suptitle(f"Push recovery: {folder.name}", x=0.01, ha="left", fontsize=13, color=INK)
+    fig.legend(loc="upper right", ncol=3, frameon=False, fontsize=9, labelcolor=INK)
+    fig.tight_layout(rect=(0, 0, 1, 0.98))
     path = folder / "push_recovery.png"
     fig.savefig(path, dpi=130)
     plt.close(fig)

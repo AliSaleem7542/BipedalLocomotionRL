@@ -9,9 +9,10 @@ from stable_baselines3 import PPO
 
 from bipedal_rl import runs
 from bipedal_rl.evaluation.evaluate import (
-    policy_controller, run_episodes, summarize, zero_controller)
+    compare_pairs, frozen_controller, policy_controller, run_episodes, summarize,
+    zero_controller)
 from bipedal_rl.evaluation.plots import plot_learning_curves
-from bipedal_rl.evaluation.push_test import frozen_controller, push_test, push_trials
+from bipedal_rl.evaluation.push_test import push_test, push_trials, training_forces
 from bipedal_rl.training.callbacks import CsvLog
 from bipedal_rl.training.train import load_ppo_config, resume_model, train
 
@@ -119,6 +120,20 @@ def test_resuming_keeps_the_columns_of_an_older_log(tmp_path):
 def test_push_trials_cover_every_condition_once():
     trials = push_trials(forces=(2.0, 5.0), starts=3)
     assert len(trials) == len(set(trials)) == 2 * 8 * 3
+
+
+def test_push_test_uses_the_forces_the_run_was_trained_on(run):
+    assert training_forces(run[1]) == (1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0)
+
+
+def test_recovery_rate_counts_only_the_push_before_a_fall():
+    base = {"seconds": 1.0, "reward": 0.0, "speed": 0.0, "command": 0.0}
+    results = [base | {"survived": True, "pushes": 3, "fall_reason": None},
+               base | {"survived": False, "pushes": 2, "fall_reason": "tilt"},
+               base | {"survived": False, "pushes": 0, "fall_reason": "tilt"}]
+    assert summarize(results)["recovery"] == pytest.approx(4 / 5)
+    assert compare_pairs([1, 1, 0, 0], [1, 0, 1, 0]) == \
+        "only the policy survived 1, only the other 1"
 
 
 def test_frozen_controller_ignores_the_sensors(run):

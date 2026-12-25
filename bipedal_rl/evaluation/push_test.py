@@ -3,8 +3,8 @@
     python -m bipedal_rl.evaluation.push_test runs/<name> [--checkpoint best]
 
 Every controller gets the same trials: one 0.1 s push after 1 s of standing, from
-8 directions, at several strengths, from several slightly different starts. A
-trial succeeds if the robot is still up 4 s after the push began.
+8 directions, at strengths spanning the run's own training range, from several
+slightly different starts. A trial succeeds if the robot is still up 4 s after the push began.
 
     trained policy   the network, reading its sensors
     frozen pose      the network's own average action while standing, held
@@ -23,35 +23,27 @@ import numpy as np
 
 from .. import runs
 from ..envs.config import load_stage, merge
-from .evaluate import policy_controller, run_episodes, zero_controller
+from .evaluate import (
+    compare_pairs, frozen_controller, policy_controller, run_episodes, zero_controller)
 
-FORCES = (2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)
-STARTS = 5
 DIRECTIONS = ("forward", "forward-left", "left", "back-left",
               "backward", "back-right", "right", "forward-right")
 PUSH_TIME = 1.0
 FIRST_SEED = 40_000
 
 
-def push_trials(forces=FORCES, starts=STARTS):
+def training_forces(config):
+    """The push range the run was trained on, in steps of 0.5 N."""
+    low, high = config["env"]["push"]["force"]
+    return tuple(np.arange(low, high + 0.01, 0.5))
+
+
+def push_trials(forces, starts):
     """(force, direction index, start index) of every trial, in order."""
     return [(f, d, s) for f in forces for d in range(len(DIRECTIONS)) for s in range(starts)]
 
 
-def frozen_controller(model, config):
-    """Holds the average action the policy uses while standing undisturbed."""
-    policy, actions = policy_controller(model), []
-
-    def record(obs, n):
-        actions.append(policy(obs, n))
-        return actions[-1]
-
-    run_episodes(lambda: runs.make_env(config, "stand"), record, 5, FIRST_SEED - 100)
-    mean = np.concatenate(actions).mean(axis=0)
-    return lambda obs, n: np.tile(mean, (len(obs), 1))
-
-
-def push_test(config, controllers, forces=FORCES, starts=STARTS) -> dict[str, np.ndarray]:
+def push_test(config, controllers, forces, starts) -> dict[str, np.ndarray]:
     """Success of every trial (in `push_trials` order) for each controller."""
     from ..envs import BipedEnv
 
@@ -80,24 +72,26 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run", type=Path)
     parser.add_argument("--checkpoint", default="latest")
+    parser.add_argument("--starts", type=int, default=5, help="trials per force and direction")
     args = parser.parse_args()
 
     torch.set_num_threads(1)
     config = runs.load_run(args.run)
     path = runs.find_checkpoint(args.run, args.checkpoint)
     model = PPO.load(path, device="cpu")
+    forces = training_forces(config)
     results = push_test(config, {"trained policy": policy_controller(model),
                                  "frozen pose": frozen_controller(model, config),
-                                 "zero action": zero_controller})
-    trials = push_trials()
+                                 "zero action": zero_controller}, forces, args.starts)
+    trials = push_trials(forces, args.starts)
     force = np.array([t[0] for t in trials])
     direction = np.array([t[1] for t in trials])
 
     print(f"checkpoint {path}  sha256 {runs.file_hash(path)}\n{len(trials)} trials per controller\n")
-    print("| Recovered | all | " + " | ".join(f"{f:g} N" for f in FORCES) + " |")
-    print("|---" * (len(FORCES) + 2) + "|")
+    print("| Recovered | all | " + " | ".join(f"{f:g} N" for f in forces) + " |")
+    print("|---" * (len(forces) + 2) + "|")
     for name, ok in results.items():
-        cells = [f"{ok[force == f].mean():.0%}" for f in FORCES]
+        cells = [f"{ok[force == f].mean():.0%}" for f in forces]
         print(f"| {name} | {ok.mean():.0%} | " + " | ".join(cells) + " |")
     print("\n| Recovered | " + " | ".join(DIRECTIONS) + " |")
     print("|---" * (len(DIRECTIONS) + 1) + "|")
@@ -107,17 +101,17 @@ def main():
     trained = results["trained policy"]
     print()
     for name in ("frozen pose", "zero action"):
-        other = results[name]
-        print(f"identical trials where only the policy recovered: {(trained & ~other).sum()}, "
-              f"only {name}: {(other & ~trained).sum()}")
+        print(f"identical trials, against {name}: {compare_pairs(trained, results[name])}")
 
     with (args.run / "push_test.csv").open("w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["force", "direction", "start", *results])
         for (f_, d, s), *ok in zip(trials, *results.values()):
             writer.writerow([f_, DIRECTIONS[d], s, *map(int, ok)])
-    print("saved", plot_push_recovery(args.run, FORCES, {
-        name: [ok[force == f].mean() for f in FORCES] for name, ok in results.items()}))
+    print("saved", plot_push_recovery(
+        args.run, forces, {n: [ok[force == f].mean() for f in forces] for n, ok in results.items()},
+        DIRECTIONS, {n: [ok[direction == d].mean() for d in range(len(DIRECTIONS))]
+                     for n, ok in results.items()}))
 
 
 if __name__ == "__main__":

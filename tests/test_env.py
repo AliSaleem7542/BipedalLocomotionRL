@@ -238,7 +238,8 @@ def test_pushes_happen_only_in_the_balance_stage():
         assert bool(forces) == expected
         if expected:
             assert set(lengths) == {5}   # 0.1 s
-            assert 2 <= min(forces) and max(forces) <= 6
+            low, high = env.cfg["push"]["force"]
+            assert low <= min(forces) and max(forces) <= high
 
 
 def test_requested_push_happens_once_as_specified():

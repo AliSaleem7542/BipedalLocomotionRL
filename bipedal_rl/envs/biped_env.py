@@ -86,6 +86,7 @@ class BipedEnv(gym.Env):
         self._contact = self._foot_contact()
         self._support_time = 0.0
         self._push_end = None
+        self._pushes = 0
         self._fixed_push = options.get("push")
         self._next_push = (round(self._fixed_push["time"] / self.dt) if self._fixed_push
                            else self._schedule_push())
@@ -112,7 +113,7 @@ class BipedEnv(gym.Env):
         terminated = reason is not None
         truncated = not terminated and self._steps >= self.max_steps
         self._running = not (terminated or truncated)
-        info = {"command": self.command, "fall_reason": reason}
+        info = {"command": self.command, "fall_reason": reason, "pushes": self._pushes}
         reward_cfg = self.cfg["reward"]
 
         if reason == "invalid_state":
@@ -181,6 +182,7 @@ class BipedEnv(gym.Env):
         elif self._steps == self._next_push:
             force = self._fixed_push["force"] if self._fixed_push else self._random_push()
             self.robot.set_push((*force, 0))
+            self._pushes += 1
             self._push_end = self._steps + max(1, round(self.cfg["push"]["duration"] / self.dt))
 
     def _random_push(self):
