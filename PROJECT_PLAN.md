@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13). The third walks nearly straight with 98% alternating steps up to 0.15 m/s, but lost part of the standing balance (Section 7.15). The fourth meets the walking criteria of Section 9 at 0.20 m/s, but still falls to backward pushes while standing (Section 7.17). One seed so far.
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13). The third walks nearly straight with 98% alternating steps up to 0.15 m/s, but lost part of the standing balance (Section 7.15). The fourth meets the walking criteria of Section 9 at 0.20 m/s, but still falls to backward pushes while standing (Section 7.17). The fifth meets every target set, including standing balance, but walks in a half circle at 0.20 m/s (Section 7.19). The method is now frozen; one seed so far.
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -735,6 +735,40 @@ The walking criteria of Section 9 (20 s at 0.20 m/s) are reported as well.
 The run starts directly at level 4 (`--start-level 4`). Trial 4's policy would narrowly fail level 1 (78.5% alternating steps, 80% needed) and could then spend the run without strong pushes.
 
 **Targets:** the four of 7.16, the walking criteria of Section 9, and ≥ 80% of 2 and 3 N backward pushes recovered while standing (0% in 7.17). The method is frozen after this trial, whatever the result, and then repeated with two more seeds.
+
+### 7.19 M5: fifth walking trial, results
+
+`walk_trial5_500k`: 499,712 steps in 19.4 min including evaluations, 54–57 °C, no pauses or throttling, peak memory 442 MiB. The best checkpoint on level 4 is also the last one. It passed the level-4 test in every evaluation from 115k steps on.
+
+| Target | Trial 5 | Trial 4 | Result |
+|---|---|---|---|
+| 1. At 0.10 m/s: survival / speed / steps per 10 s | 100% / 0.125 m/s / 96 | 100% / 0.090 m/s / 64.5 | pass |
+| 1. At 0.10 m/s: alternation ≥ 80% / turn ≤ 20° in 10 s | 99% / 17° | 79.8% / 21° | pass |
+| 2. Survival at 0.15 / 0.20 m/s ≥ 80% | 100 / 100% | 100 / 100% | pass |
+| 3. Balance task ≥ 80% (holding still 69.5%) | **91%** | 59% | pass |
+| 4. 3 N pushes recovered while walking ≥ 80% (40 trials) | 80% | 92% | pass, exactly at the limit |
+| 5. Backward pushes of 2 / 3 N while standing ≥ 80% (16 each) | 100 / 100% | 0 / 0% | pass |
+
+| Walking criteria of Section 9 (100 unseen episodes, 20 s at 0.20 m/s) | Trial 5 | Required |
+|---|---|---|
+| Survived 20 s | 100% | ≥ 80% |
+| Speed | 0.182 m/s (-9%) | within 30% |
+| Steps that alternate | 98% | repeatedly alternate |
+| Left/right stance difference | 16% | < 25% |
+| Sliding, both feet added, against path length | 0.78 m on ~3.6 m | small |
+
+- **The stance fix worked and supports the explanation of 7.17.** The centre of mass is now 5 mm in front of the feet's midpoint instead of 17 mm behind it, and the lost recovery from backward pushes is back, including 4 N (16 of 16).
+- **Slow walking is regular again** at 0.10 m/s: 99% alternation, 4% sliding. At 0.05 m/s it still barely moves (0.02 m/s).
+- **It does not walk straight at every speed.** Average turn over 20 s (20 episodes per speed):
+
+| Commanded | Trial 3 | Trial 4 | Trial 5 |
+|---|---|---|---|
+| 0.10 m/s | -35° | +43° | +36° |
+| 0.15 m/s | -59° | +5° | +25° |
+| 0.20 m/s | -18° (75% fell) | -39° | **-179°** |
+
+  At 0.20 m/s trial 5 walks a half circle. The criteria of Section 9 do not cover direction and so do not show this. The size and side of the turn change with every trial and speed. The robot has no sensor for its direction, so it cannot correct such a drift; the `heading_drift` reward only discourages it. A direction input would be the proper remedy, but would mean retraining from the balance stage.
+- **Limits:** one training seed, flat floor, and five trials whose settings were adjusted to this seed. That makes repetition with new seeds essential.
 
 ---
 
