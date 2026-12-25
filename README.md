@@ -3,7 +3,7 @@
 A small biped that learns to balance and walk with reinforcement learning (PPO) in MuJoCo.
 See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the design and roadmap.
 
-**Status:** M4 in progress. The balance policy beats holding still, but does not yet step to recover from strong forward or backward pushes.
+**Status:** M4. A policy trained for 1.3 M steps balances and takes recovery steps: it survives 96.5% of test episodes with 1-4 N pushes, against 59% for holding still. This is one training seed; walking is not trained yet.
 The robot stands because its motors hold a pose, not because it has learned to balance.
 
 ## Setup

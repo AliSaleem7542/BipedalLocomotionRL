@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4 in progress (balance beats holding still, but no policy steps to recover from strong forward/backward pushes).
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: one training seed has learned balance with recovery steps (Section 7.8); confirmation with more seeds is outstanding.
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -470,6 +470,43 @@ On 400 separate test episodes the final policy survives 69%, against 59% for hol
 - **No improvement so far, and no strong push recovered without noise.** The planned rule (400k steps without progress) was not reached, so this is an early indication, not the full trial.
 - **Heat:** the sensor read at most 64 °C during training; peak memory was 422 MiB. The package throttle counter rose by 145 during the run. Each event since boot lasted at most 32 ms (4.2 s in total), so these are peaks too short for the sensor readings to show. A 34 s single-process evaluation afterwards reached 72 °C with no throttling.
 - **The guard's pauses were ineffective** and are fixed: throttling triggered at 61–64 °C while the limit for resuming was 65 °C, so all three pauses ended at once and the run stopped early. Pauses now last at least 60 s. The event counts in that run's `events.log` are also about 12 times too high (every logical CPU repeats the package counter); that is fixed too.
+
+### 7.8 M4: balance learned (one seed)
+
+`exploration_1500k` was resumed at 695,684 steps with the laptop's Battery profile (CPU capped at 50%, no Turbo) and ran to 1,514,884. Rewards, observations and PPO settings were unchanged. 1,204 steps/s while training, 17.6 min including evaluations, 53–55 °C, no throttling, no pauses, peak memory 425 MiB.
+
+| Validation, no noise (200 episodes; 8 trials per push) | Survival | Forward 3 / 3.5 / 4 N | Backward 3 / 3.5 / 4 N |
+|---|---|---|---|
+| Holding still | | 100% / 0% / 0% | 0% / 0% / 0% |
+| 802k | 70% | 0% / 0% / 0% | 100% / 0% / 0% |
+| 909k | 84% | 88% / 75% / 88% | 100% / 62% / 0% |
+| 1,015k | 84% | 62% / 0% / 0% | 100% / 75% / 0% |
+| 1,122k | 91% | 100% / 100% / 100% | 100% / 50% / 25% |
+| 1,228k | 84% | 100% / 100% / 100% | 0% / 12% / 0% |
+| **1,335k (best)** | **96%** | 88% / 88% / 75% | 100% / 100% / 62% |
+| 1,441k | 90% | 88% / 88% / 75% | 100% / 100% / 88% |
+| 1,515k (last) | 82% | 100% / 100% / 12% | 62% / 38% / 0% |
+
+The best checkpoint was chosen by validation reward only, then tested on separate episodes:
+
+| 400 test episodes, no noise | Survival | Pushes recovered | Reward | Against holding still |
+|---|---|---|---|---|
+| **Best checkpoint (1,335k)** | **96.5%** | **98.7%** | 27.78 | **150 to 0** |
+| Last checkpoint (1,515k) | 82% | 93% | 25.85 | 111 to 19 |
+| Start of this trial (508k) | 69% | 87% | 24.40 | 66 to 26 |
+| Holding still | 59% | 83% | 22.88 | |
+
+| Controlled pushes recovered (56 per direction) | All 8 | Forward | Backward | Left | Right |
+|---|---|---|---|---|---|
+| **Best checkpoint** | **96%** | 98% | 91% | 95% | 100% |
+| Its frozen pose | 87% | 86% | 71% | 86% | 100% |
+| Holding still | 78% | 71% | 55% | 86% | 86% |
+
+- **It learned to step.** For 3.5–4 N forward and backward pushes it lifts its feet for 0.1–0.3 s and moves them 5–14 cm, without noise. Before, it recovered none of these pushes.
+- **It reacts rather than just standing better:** 44 to 1 against its own frozen pose. The stance itself also became sturdier.
+- **All pass criteria of 7.5 are met:** clearly better than holding still, no worse in any main direction, and strong forward/backward pushes recovered. The original ≥ 90% survival target is met too, for 1–4 N pushes.
+- **Limits.** One training seed. Performance swings between checkpoints (82–96%), so the best checkpoint must be used, not the last. Backward 4 N and back-left pushes remain the weakest.
+- **Correction to earlier conclusions:** more training *was* needed, but only together with persistent exploration; the plateau up to ~800k steps was not the final level.
 
 ---
 
