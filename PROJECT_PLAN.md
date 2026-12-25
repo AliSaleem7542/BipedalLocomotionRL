@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9).
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11).
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -559,6 +559,34 @@ No reward term refers to joint angles over time, step timing or a reference moti
 | 3 | 0.10–0.15 | 10% | 1–2 N |
 
 **Pass marks (S2), fixed beforehand,** for the best checkpoint by validation reward on 200 unseen episodes at 0.10 m/s, no noise: ≥ 80% survive 10 s; mean speed ≥ 0.05 m/s; ≥ 5 forward steps per 10 s; ≥ 80% of them alternate. A forward step means a foot is off the floor for ≥ 0.06 s and lands ≥ 1 cm further ahead while the other foot carries the robot. Baselines: standing still and the starting policy. Recovery from pushes while walking and the original balance task are reported as well (`python -m bipedal_rl.evaluation.walk_test`).
+
+### 7.11 M5: first walking trial, results
+
+`walk_trial_500k`: 499,712 steps in 12.2 min including evaluations (1,146 steps/s while training), 54–57 °C, no pauses or throttling, peak memory 413 MiB. The best checkpoint is at 401,408 steps.
+
+| 200 unseen episodes at 0.10 m/s, no noise | Best checkpoint | Last checkpoint | Starting policy | Standing still | Pass mark |
+|---|---|---|---|---|---|
+| Survived 10 s | 100% | 100% | 100% | 100% | ≥ 80%: **pass** |
+| Speed (m/s) | 0.142 | 0.162 | 0.000 | 0.000 | ≥ 0.05: **pass** |
+| Forward steps per 10 s | 42.8 | 62.3 | 0 | 0 | ≥ 5: **pass** |
+| Steps that alternate | 57% | 71% | – | – | ≥ 80%: **fail** |
+| Distance forward (m) | 1.37 | 1.55 | 0.00 | 0.00 | |
+| Step length (cm) | 3.6 | 3.5 | – | – | |
+| Drift sideways (m) / turn | 0.23 / 14° | 0.35 / 22° | 0 / 4° | 0 / 1° | |
+
+| No noise | Best checkpoint | Last checkpoint | Starting policy | Standing still |
+|---|---|---|---|---|
+| Pushes recovered while told to walk: 1 / 2 / 3 N | 100 / 95 / 68% | 100 / 90 / 68% | 100 / 100 / 95% | 100 / 100 / 88% |
+| Balance task (1–4 N pushes) survived | 95.5% | – | 94.0% | 69.5% |
+
+Best checkpoint at 0 / 0.05 / 0.10 / 0.15 / 0.20 m/s commanded: 0.00 / 0.06 / 0.14 / 0.20 / 0.24 m/s, surviving 100 / 100 / 100 / 92 / 92%.
+
+- **Forward movement was learned.** The starting policy never moved; after ~340k steps the robot moves forward by stepping, stands still when told to, and changes speed with the command.
+- **It is not yet a proper walk.** About 40% of the feet's forward movement happens while they touch the floor, mostly the right foot. One foot often steps twice in a row, and the feet flicker on and off the floor.
+- **It never left curriculum level 1:** alternation stayed below 80%. It therefore never trained with pushes in this run.
+- **Recovery while moving is weaker** than for the standing policies (3 N: 68% against 95%), which face an easier task because they are not moving. The original balance skill is kept.
+- **Causes, from the reward it actually collected** (per second): sliding costs only 0.004 against 1.40 for `progress`, so it is practically free. `progress` stops growing at the commanded speed but falls below it, and the speed varies within each step, so going too fast is the safe choice. Alternation earns 0.17 of a possible 0.5.
+- **Limits:** one training seed, 10 s episodes, flat floor.
 
 ---
 
