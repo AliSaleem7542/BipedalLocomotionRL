@@ -1,0 +1,50 @@
+# Biped description. Units: metres, kilograms, seconds, N*m. Angles in degrees.
+# Every joint is positive in flexion: hip swings the leg forward, knee folds
+# the shank back, ankle lifts the toes. Positive hip roll moves the foot outward.
+
+variant:
+  hip_roll: false   # true adds one hip-roll joint per leg (6 -> 8 actuated joints)
+  planar: false     # true locks sideways motion, roll and yaw (debug aid only)
+
+torso:
+  size: [0.08, 0.09, 0.10]    # full length (x), width (y), height (z)
+  mass: 0.50                  # includes the head, which is massless in the model
+
+leg:
+  hip_spacing: 0.05           # distance between the two hip centres
+  thigh: {length: 0.055, radius: 0.011, mass: 0.05}
+  shank: {length: 0.055, radius: 0.009, mass: 0.04}
+
+foot:
+  size: [0.075, 0.045, 0.012]
+  mass: 0.06
+  forward_offset: 0.005       # foot centre ahead of the ankle
+  ankle_height: 0.020         # ankle axis above the sole
+
+joints:
+  hip_roll:  {range: [-20, 20],  nominal: 0}
+  hip_pitch: {range: [-60, 60],  nominal: 15}
+  knee:      {range: [0, 100],   nominal: 30}
+  ankle:     {range: [-45, 45],  nominal: 15}   # = knee - hip_pitch keeps the foot flat
+
+motor:
+  kp: 3.0
+  kd: 0.1
+  max_torque: 0.4
+  armature: 0.002
+
+physics:
+  timestep: 0.004
+  control_period: 0.020
+  gravity: 9.81
+  friction: 1.0
+
+fall:
+  min_height_fraction: 0.6    # of the nominal torso height
+  max_tilt: 50
+
+appearance:                   # purely visual: [r, g, b, a]
+  shell:  [0.93, 0.94, 0.96, 1]
+  frame:  [0.16, 0.18, 0.22, 1]
+  accent: [0.98, 0.62, 0.12, 1]
+  eye:    [0.05, 0.06, 0.08, 1]

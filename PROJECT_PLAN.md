@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 and M1 in progress.
+**Status:** approved 2026-12-25 with the adjustments below. M0 and M1 complete; M2 awaits approval.
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -99,6 +99,15 @@ The nominal knees are bent because a straight leg is close to singular and canno
 
 **Contact.** Feet collide with the floor (friction ~1.0). Torso and leg shapes also touch the floor so falls look correct. Self-collision is off at first; foot-to-foot collision is added if the legs cross.
 
+**Measured in M1 (no policy, nominal pose held).** These are the passive baselines a learned balance policy must beat:
+
+| Quantity | Value |
+|---|---|
+| Unassisted standing | Stable for 10 s, 0.81° tilt |
+| Largest survivable 0.1 s push, forward / backward | 3.0 N / 2.5 N |
+| Largest survivable 0.1 s push, left / right | 4.0 N / 4.0 N |
+| One foot lifted, other joints held | Falls 0.6 s after the lift command |
+
 ### 4.2 Key issue: sideways balance
 
 All six joints rotate in the forward/backward plane. When one foot lifts, gravity tips the body sideways, and no joint directly opposes it. The robot has only indirect means: foot width, step timing, and different leg extension on each side.
@@ -158,8 +167,9 @@ BipedalRL/
 │   └── stages/                  # one file per curriculum stage
 ├── bipedal_rl/
 │   ├── robot/
-│   │   ├── build_model.py       # config -> MJCF
-│   │   └── motors.py            # PD motor model
+│   │   ├── config.py            # load robot.yaml, joint order
+│   │   ├── build_model.py       # config -> MJCF, including PD motors
+│   │   └── biped.py             # simulation wrapper used by everything else
 │   ├── envs/
 │   │   ├── biped_env.py         # Gymnasium environment
 │   │   ├── observations.py
