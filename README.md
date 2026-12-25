@@ -3,7 +3,7 @@
 A small biped that learns to balance and walk with reinforcement learning (PPO) in MuJoCo.
 See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the design and roadmap.
 
-**Status:** M2, the robot model and Gymnasium environment are built and tested. No policy has been trained yet.
+**Status:** M3, the PPO pipeline works and has passed a short smoke test. No policy has been fully trained yet.
 The robot stands because its motors hold a pose, not because it has learned to balance.
 
 ## Setup
@@ -27,6 +27,19 @@ python3 -m venv .venv
 .venv/bin/python scripts/benchmark.py                 # speed and memory
 .venv/bin/pytest                                      # all tests
 ```
+
+### Train and evaluate
+
+```bash
+.venv/bin/python -m bipedal_rl.training.train --stage balance --steps 1000000 --name balance_1
+.venv/bin/python -m bipedal_rl.training.train --resume runs/balance_1 --steps 1000000
+.venv/bin/python -m bipedal_rl.evaluation.evaluate runs/balance_1
+.venv/bin/python -m bipedal_rl.evaluation.evaluate runs/balance_1 --checkpoint best --noise
+.venv/bin/tensorboard --logdir runs
+```
+
+Stages: `stand`, `balance`, `first_steps`, `walk`. Ctrl+C saves before stopping.
+PPO settings are in `configs/ppo.yaml`. Each run folder keeps its own copy of all settings.
 
 Robot dimensions, motors, colours and the `hip_roll` / `planar` switches are in `configs/robot.yaml`.
 Reward weights, commands, pushes and episode length are in `configs/env.yaml`, with per-stage changes in `configs/stages/`.

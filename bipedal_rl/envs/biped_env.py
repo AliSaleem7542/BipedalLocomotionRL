@@ -30,10 +30,13 @@ from .terminations import fall_reason
 class BipedEnv(gym.Env):
     metadata = {"render_modes": []}
 
-    def __init__(self, stage="stand", *, hip_roll=None, planar=None, config=None):
-        """`config` replaces the settings that would be loaded for `stage`."""
+    def __init__(self, stage="stand", *, hip_roll=None, planar=None, config=None,
+                 robot_config=None):
+        """`config` and `robot_config` replace the settings read from configs/."""
         self.cfg = config if config is not None else load_stage(stage)
-        self.robot = robot = Biped(load_config(hip_roll=hip_roll, planar=planar))
+        self.robot = robot = Biped(
+            robot_config if robot_config is not None
+            else load_config(hip_roll=hip_roll, planar=planar))
         self.dt = robot.substeps * robot.model.opt.timestep
         self.max_steps = round(self.cfg["episode_seconds"] / self.dt)
 

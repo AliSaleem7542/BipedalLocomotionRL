@@ -1,0 +1,147 @@
+"""Logging, checkpoints and periodic evaluation during PPO training."""
+import csv
+import time
+from functools import partial
+from pathlib import Path
+
+import numpy as np
+import psutil
+from stable_baselines3.common.callbacks import BaseCallback
+
+from .. import runs
+from ..evaluation.evaluate import VALIDATION_SEED, policy_controller, run_episodes, summarize
+
+
+class CsvLog:
+    """Append-only CSV that survives resuming."""
+
+    def __init__(self, path: Path, resume_step: int):
+        self.path = path
+        if path.exists():
+            # Drop rows written after the checkpoint that training resumes from.
+            with path.open(newline="") as f:
+                rows = [r for r in csv.DictReader(f) if int(r["steps"]) <= resume_step]
+            path.unlink()
+            for row in rows:
+                self.write(row)
+
+    def write(self, row: dict):
+        new = not self.path.exists()
+        with self.path.open("a", newline="") as f:
+            writer = csv.DictWriter(f, row.keys())
+            if new:
+                writer.writeheader()
+            writer.writerow(row)
+
+
+class RunCallback(BaseCallback):
+    """Writes one progress row per PPO update; saves and evaluates on schedule.
+
+    SB3 alternates "collect samples" and "learn from them". This class acts when
+    a learning phase has just finished, so saved models are always complete.
+    """
+
+    def __init__(self, folder: Path, config: dict):
+        super().__init__()
+        self.folder, self.config, self.ppo = folder, config, config["ppo"]
+
+    def _on_training_start(self):
+        step = self.model.num_timesteps
+        self.progress = CsvLog(self.folder / "progress.csv", step)
+        self.evaluations = CsvLog(self.folder / "evaluations.csv", step)
+        self.last_save = self.last_eval = step
+        self.best = -np.inf
+        if self.evaluations.path.exists():
+            with self.evaluations.path.open(newline="") as f:
+                self.best = max((float(r["reward"]) for r in csv.DictReader(f)), default=-np.inf)
+        self.process = psutil.Process()
+        self.collected_at = None   # set while an update awaits its progress row
+        if step == 0:
+            self._save()
+
+    def _on_rollout_start(self):
+        self._after_update()
+        self.episodes, self.terms, self.samples = [], {}, 0
+        self.started_at = time.perf_counter()
+
+    def _on_step(self):
+        for done, info in zip(self.locals["dones"], self.locals["infos"]):
+            self.samples += 1
+            for name, value in info["reward_terms"].items():
+                self.terms[name] = self.terms.get(name, 0.0) + value
+            if done:
+                self.episodes.append((info["episode"]["r"], info["episode"]["l"],
+                                      info["fall_reason"] is None))
+        return True
+
+    def _on_rollout_end(self):
+        self.collected_at = time.perf_counter()
+
+    def _on_training_end(self):
+        self._after_update()
+        if self.last_save != self.model.num_timesteps:
+            self._save()
+        if self.last_eval != self.model.num_timesteps:
+            self._evaluate()
+
+    # -- after each learning phase ------------------------------------------
+    def _after_update(self):
+        if self.collected_at is None:
+            return
+        now, step = time.perf_counter(), self.model.num_timesteps
+        train = self.logger.name_to_value
+        reward, length, survived = (np.mean(self.episodes, axis=0) if self.episodes
+                                    else (np.nan,) * 3)
+        row = {
+            "steps": step, "episodes": len(self.episodes),
+            "reward": reward, "episode_seconds": length * self.training_env.get_attr("dt")[0],
+            "survival": survived,
+            "steps_per_second": self.samples / (now - self.started_at),
+            "collect_seconds": self.collected_at - self.started_at,
+            "learn_seconds": now - self.collected_at,
+            "memory_mib": self.process.memory_info().rss / 2**20,
+            "available_mib": psutil.virtual_memory().available / 2**20,
+            "action_std": float(self.model.policy.log_std.detach().exp().mean()),
+            "approx_kl": train.get("train/approx_kl", np.nan),
+            "value_loss": train.get("train/value_loss", np.nan),
+            "explained_variance": train.get("train/explained_variance", np.nan),
+        }
+        # Average weighted reward per simulated second, term by term.
+        dt = self.training_env.get_attr("dt")[0]
+        row |= {f"term/{k}": v / self.samples / dt for k, v in self.terms.items()}
+        row = {k: v if isinstance(v, int) else round(float(v), 5) for k, v in row.items()}
+        self.progress.write(row)
+        for key, value in row.items():
+            if key != "steps":
+                self.logger.record(key if "/" in key else f"run/{key}", value)
+        self.collected_at = None
+        print(f"{step:>10,} steps  reward {row['reward']:7.2f}  episode {row['episode_seconds']:5.2f} s  "
+              f"survival {row['survival']:4.0%}  std {row['action_std']:.3f}  "
+              f"{row['steps_per_second']:,.0f} steps/s  {row['memory_mib']:.0f} MiB", flush=True)
+
+        if step - self.last_save >= self.ppo["checkpoint_every"]:
+            self._save()
+        if step - self.last_eval >= self.ppo["eval_every"]:
+            self._evaluate()
+
+    def _save(self):
+        step = self.model.num_timesteps
+        runs.save_model(self.model, runs.checkpoint_path(self.folder, step))
+        self.last_save = step
+        trained = [p for p in runs.checkpoints(self.folder) if runs.checkpoint_step(p) > 0]
+        for old in trained[:-self.ppo["keep_checkpoints"]]:
+            old.unlink()
+
+    def _evaluate(self):
+        step = self.model.num_timesteps
+        summary = summarize(run_episodes(partial(runs.make_env, self.config),
+                                         policy_controller(self.model),
+                                         self.ppo["eval_episodes"], VALIDATION_SEED))
+        self.evaluations.write({"steps": step} | {
+            k: summary[k] for k in ("episodes", "survival", "seconds", "reward", "speed", "command")})
+        self.last_eval = step
+        if summary["reward"] > self.best:
+            self.best = summary["reward"]
+            runs.save_model(self.model, self.folder / "checkpoints" / "best.zip")
+        print(f"{step:>10,} steps  EVALUATION without noise: reward {summary['reward']:.2f}, "
+              f"episode {summary['seconds']:.2f} s, survival {summary['survival']:.0%}", flush=True)

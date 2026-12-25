@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0, M1 and M2 complete; M3 awaits approval.
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4 awaits approval.
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -176,12 +176,12 @@ BipedalRL/
 │   │   ├── rewards.py
 │   │   └── terminations.py
 │   ├── training/
-│   │   ├── train.py
-│   │   └── callbacks.py         # logging, checkpoints, promotion checks
+│   │   ├── train.py             # start and resume runs
+│   │   └── callbacks.py         # logging, checkpoints, periodic evaluation
 │   ├── evaluation/
-│   │   ├── evaluate.py          # metrics and baselines
-│   │   └── plots.py
-│   └── policy.py                # save, load, inference
+│   │   ├── evaluate.py          # trained policy against baselines
+│   │   └── plots.py             # (M7)
+│   └── runs.py                  # run folders: settings, checkpoints, hashes
 ├── simulator/
 │   ├── server.py
 │   └── web/                     # index.html, css, js, local copy of three.js
@@ -303,7 +303,19 @@ Truncation is not failure. SB3 needs the distinction to estimate the value of th
 
 - **Decision: 4 sequential environments.** The gain comes from evaluating the policy once for 4 robots instead of once per robot.
 - One environment step costs so little that sending it to another process costs more than it saves.
-- At 4,018 steps/s, collecting 5 M steps takes ~21 min and 20 M takes ~83 min. **PPO's learning phase comes on top** and will be measured in M3, as will heating during long runs.
+- At 4,018 steps/s, collecting 5 M steps takes ~21 min and 20 M takes ~83 min. PPO's learning phase comes on top (measured in M3, below).
+
+**M3 smoke test** (49,152 steps per stage, seed 0). Full training runs at **~3,480 steps/s with ~370 MiB** of RAM (RSS); learning takes only ~0.24 s of each 2.35 s update, and 1, 2 or 4 PyTorch threads make no useful difference. That is ~5 min per 1 M steps and ~96 min per 20 M, plus periodic evaluation. Heating during long runs is not yet measured.
+
+| 100 unseen episodes | Untrained network | After 49k steps | Zero action |
+|---|---|---|---|
+| Balance, with exploration noise: mean episode | 1.63 s | **3.24 s** | 5.26 s |
+| Stand, with exploration noise: mean episode | 1.44 s | **5.24 s** | 10.00 s |
+| Balance, no noise: survival | 11% | 16% | 11% |
+
+- **PPO learns:** with the noise level held equal, episodes last longer by 1.4 ± 0.3 s (balance) and 3.4 ± 0.6 s (stand); 95% intervals over 100 paired episodes, one training seed.
+- **Balance is not learned yet:** without noise, 16% against 11% is within chance. M4 must show a clear gap.
+- An untrained network outputs almost zero, so without noise it behaves exactly like the zero-action controller. Every evaluation therefore includes both.
 
 Rough training need *(est.)*: 1–3 M steps to stand, 10–30 M to walk. Reward tuning usually needs several attempts, so walking runs should go overnight.
 

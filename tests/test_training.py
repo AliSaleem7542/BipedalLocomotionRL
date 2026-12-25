@@ -1,0 +1,190 @@
+"""M3: training, saving, resuming and evaluating really use the learned network."""
+import csv
+import json
+
+import numpy as np
+import pytest
+import torch
+from stable_baselines3 import PPO
+
+from bipedal_rl import runs
+from bipedal_rl.evaluation.evaluate import (
+    policy_controller, run_episodes, summarize, zero_controller)
+from bipedal_rl.training.callbacks import CsvLog
+from bipedal_rl.training.train import load_ppo_config, resume_model, train
+
+TINY = dict(steps_per_env=128, minibatch=128, epochs=2, eval_every=512, eval_episodes=2,
+            checkpoint_every=512, keep_checkpoints=2, hidden_layers=[16, 16])
+
+
+def weights(model):
+    return torch.cat([p.detach().flatten() for p in model.policy.parameters()]).numpy()
+
+
+def rows(path):
+    with path.open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+@pytest.fixture(scope="module")
+def run(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("runs") / "tiny"
+    config = runs.create_run(folder, "balance", load_ppo_config(**TINY), seed=0)
+    model = train(folder, config, 2048)
+    return folder, config, model
+
+
+def test_ppo_uses_cpu_and_four_sequential_environments():
+    config = load_ppo_config()
+    assert config["envs"] == 4
+    assert config["envs"] * config["steps_per_env"] % config["minibatch"] == 0
+
+
+def test_run_folder_is_complete(run):
+    folder, config, model = run
+    assert model.device.type == "cpu"
+    saved = json.loads((folder / "config.json").read_text())
+    assert saved == json.loads(json.dumps(config))
+    assert saved["git_commit"] and saved["versions"]["torch"]
+    assert "<mujoco" in (folder / "robot.xml").read_text()
+    steps = [runs.checkpoint_step(p) for p in runs.checkpoints(folder)]
+    assert steps == [0, 1536, 2048]        # untrained + the newest two
+    assert runs.find_checkpoint(folder, "best").exists()
+    assert [int(r["steps"]) for r in rows(folder / "progress.csv")] == [512, 1024, 1536, 2048]
+    assert [int(r["steps"]) for r in rows(folder / "evaluations.csv")] == [512, 1024, 1536, 2048]
+
+
+def test_training_changes_the_weights(run):
+    folder, _, model = run
+    untrained = PPO.load(runs.find_checkpoint(folder, "untrained"), device="cpu")
+    assert untrained.num_timesteps == 0
+    assert np.abs(weights(model) - weights(untrained)).max() > 1e-3
+
+
+def test_reloaded_policy_is_identical(run):
+    folder, _, model = run
+    loaded = PPO.load(runs.find_checkpoint(folder), device="cpu")
+    assert loaded.num_timesteps == 2048
+    assert np.array_equal(weights(loaded), weights(model))
+    obs = np.random.default_rng(0).uniform(-1, 1, (50, 30)).astype(np.float32)
+    assert np.array_equal(loaded.predict(obs, deterministic=True)[0],
+                          model.predict(obs, deterministic=True)[0])
+
+
+def test_progress_log_reports_real_measurements(run):
+    folder, _, _ = run
+    for row in rows(folder / "progress.csv"):
+        assert float(row["steps_per_second"]) > 0 and 50 < float(row["memory_mib"]) < 2000
+        assert float(row["learn_seconds"]) > 0 and np.isfinite(float(row["value_loss"]))
+        assert float(row["term/upright"]) > 0
+
+
+def test_resume_continues_where_training_stopped(tmp_path):
+    folder = tmp_path / "resumed"
+    config = runs.create_run(folder, "stand", load_ppo_config(**TINY), seed=3)
+    first = train(folder, config, 512)
+
+    restored = resume_model(folder, runs.load_run(folder))
+    assert restored.num_timesteps == 512
+    assert np.array_equal(weights(restored), weights(first))
+    before = first.policy.optimizer.state_dict()["state"]
+    after = restored.policy.optimizer.state_dict()["state"]
+    assert before and all(torch.equal(before[k]["exp_avg"], after[k]["exp_avg"]) for k in before)
+
+    second = train(folder, runs.load_run(folder), 512, resume=True)
+    assert second.num_timesteps == 1024
+    assert not np.array_equal(weights(second), weights(first))
+    assert [int(r["steps"]) for r in rows(folder / "progress.csv")] == [512, 1024]
+    # New random episodes, not a replay of the first ones.
+    a, b = (r["reward"] for r in rows(folder / "progress.csv"))
+    assert a != b
+
+
+def test_resuming_discards_log_rows_after_the_checkpoint(tmp_path):
+    log = CsvLog(tmp_path / "log.csv", 0)
+    for step in (100, 200, 300):
+        log.write({"steps": step, "reward": 1.0})
+    CsvLog(tmp_path / "log.csv", 200)
+    assert [r["steps"] for r in rows(tmp_path / "log.csv")] == ["100", "200"]
+
+
+def test_interrupt_saves_a_resumable_checkpoint(tmp_path, monkeypatch):
+    from bipedal_rl.training import callbacks
+
+    folder = tmp_path / "interrupted"
+    config = runs.create_run(folder, "stand", load_ppo_config(**TINY), seed=0)
+    original, calls = callbacks.RunCallback._on_step, []
+
+    def interrupt(self):
+        calls.append(1)
+        if len(calls) == 200:
+            raise KeyboardInterrupt
+        return original(self)
+
+    monkeypatch.setattr(callbacks.RunCallback, "_on_step", interrupt)
+    train(folder, config, 5000)
+    assert runs.checkpoint_step(runs.find_checkpoint(folder)) == 800
+    assert resume_model(folder, config).num_timesteps == 800
+
+
+def test_a_run_is_never_overwritten(run):
+    folder, config, _ = run
+    with pytest.raises(FileExistsError):
+        runs.create_run(folder, "stand", config["ppo"], seed=0)
+
+
+# -- the network, and nothing else, moves the robot --------------------------
+def network_by_hand(model, obs):
+    """Recompute the policy's mean action from the raw weight matrices."""
+    p = {k: v.numpy() for k, v in model.policy.state_dict().items()}
+    x = obs
+    for layer in (0, 2):
+        x = np.tanh(x @ p[f"mlp_extractor.policy_net.{layer}.weight"].T
+                    + p[f"mlp_extractor.policy_net.{layer}.bias"])
+    return np.clip(x @ p["action_net.weight"].T + p["action_net.bias"], -1, 1)
+
+
+def test_motor_commands_come_from_the_trained_weights(run):
+    """During evaluation, every joint target equals the hand-computed network output."""
+    folder, config, _ = run
+    model = PPO.load(runs.find_checkpoint(folder), device="cpu")
+    env = runs.make_env(config)
+    seen = []
+    step = env.step
+
+    def spy(action):
+        expected = network_by_hand(model, env._obs)
+        result = step(action)
+        target = np.clip(env.robot.nominal + env._action_scale * expected,
+                         env.robot.joint_low, env.robot.joint_high)
+        seen.append(np.abs(env.robot.data.ctrl - target).max())
+        return result
+
+    env.step = spy
+    run_episodes(lambda: env, policy_controller(model), episodes=2, batch=1)
+    assert len(seen) > 50
+    assert max(seen) < 1e-5
+
+
+def test_changing_the_weights_changes_the_motion(run):
+    folder, config, _ = run
+
+    def outcome(model):
+        return [r["reward"] for r in run_episodes(
+            lambda: runs.make_env(config), policy_controller(model), episodes=3)]
+
+    model = PPO.load(runs.find_checkpoint(folder), device="cpu")
+    normal = outcome(model)
+    assert outcome(model) == normal
+    with torch.no_grad():
+        model.policy.action_net.bias += 0.3
+    assert outcome(model) != normal
+
+
+def test_evaluation_metrics():
+    from bipedal_rl.envs import BipedEnv
+
+    results = run_episodes(lambda: BipedEnv("stand"), zero_controller, episodes=3, batch=2)
+    assert [r["seed"] for r in results] == [10_000, 10_001, 10_002]
+    s = summarize(results)
+    assert s["survival"] == 1.0 and s["seconds"] == pytest.approx(10) and s["falls"] == {}

@@ -1,0 +1,19 @@
+# PPO and run settings. Samples per update = envs * steps_per_env = 8192.
+envs: 4                  # sequential, in one process (chosen from the M2 benchmark)
+torch_threads: 1
+steps_per_env: 2048
+minibatch: 512
+epochs: 5
+learning_rate: 3.0e-4
+target_kl: 0.02
+gamma: 0.99
+gae_lambda: 0.95
+clip_range: 0.2
+entropy_coef: 0.0
+hidden_layers: [128, 128]    # separate actor and critic networks of this size
+log_std_init: -1.0           # exploration noise std of about 0.37
+
+checkpoint_every: 500_000    # steps; the last state is always saved as well
+keep_checkpoints: 3          # newest ones; step 0 and the best are always kept
+eval_every: 100_000          # steps
+eval_episodes: 20
