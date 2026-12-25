@@ -3,7 +3,9 @@
 command:
   speed: [0.10, 0.10]
 reward:
-  weights: {forward_velocity: 1.0, progress: 1.5, upright: 0.5, height: 0.2, single_support: 0.5, action_change: -0.01}
+  # Changed after the first trial, whose gait slid, rushed and repeated the same foot:
+  # speed_match replaces progress, single_support was 0.5, foot_slip was -0.1.
+  weights: {forward_velocity: 1.0, speed_match: 1.5, upright: 0.5, height: 0.2, single_support: 1.5, foot_slip: -10.0, action_change: -0.01}
 curriculum:
   levels:
     # Find out how to step forward.

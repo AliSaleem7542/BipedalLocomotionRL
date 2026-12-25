@@ -47,6 +47,12 @@ def test_ideal_standing_values():
     ({"command": 0.1, "velocity": np.array([0.5, 0])}, "progress", 1.0),   # no bonus for rushing
     ({"command": 0.1, "velocity": np.array([-0.5, 0])}, "progress", -1.0),
     ({"command": 0.0, "velocity": np.array([0.5, 0])}, "progress", 0.0),
+    ({"command": 0.1, "velocity": np.array([0.0, 0])}, "speed_match", 0.0),
+    ({"command": 0.1, "velocity": np.array([0.1, 0])}, "speed_match", 1.0),
+    ({"command": 0.1, "velocity": np.array([0.05, 0])}, "speed_match", 0.5),
+    ({"command": 0.1, "velocity": np.array([0.15, 0])}, "speed_match", 0.5),   # same as too slow
+    ({"command": 0.1, "velocity": np.array([0.9, 0])}, "speed_match", -1.0),
+    ({"command": 0.0, "velocity": np.array([0.5, 0])}, "speed_match", 0.0),
     ({"velocity": np.array([0, -0.3])}, "lateral_velocity", 0.09),
     ({"angular_velocity": np.array([1.0, 2.0, 3.0])}, "tilt_rate", 5.0),
     ({"angular_velocity": np.array([1.0, 2.0, 3.0])}, "yaw_rate", 9.0),
@@ -89,7 +95,7 @@ def test_every_stage_weights_every_term_with_the_right_sign(stage):
     weights = load_stage(stage)["reward"]["weights"]
     assert set(weights) == set(terms())
     rewards = {"alive", "upright", "height", "forward_velocity", "single_support",
-               "capture_point", "progress"}
+               "capture_point", "progress", "speed_match"}
     for name, weight in weights.items():
         assert weight >= 0 if name in rewards else weight < 0, name
 
@@ -114,6 +120,13 @@ def test_first_steps_reward_prefers_walking_over_every_way_of_standing():
                     action=np.full(6, 0.2), angular_velocity=np.array([1.0, 1.0, 0.5]))
         march = rate(command=command, foot_contact=left, support_time=0.1, alternating=True)
         assert walk > 1.3 * march and walk > 1.7 * rate(command=command)
+        slide = rate(command=command, velocity=np.array([command, 0]), mean_power=2.0,
+                     foot_speed=np.full(2, 0.2))
+        rush = rate(command=command, velocity=np.array([1.5 * command, 0]), foot_contact=left,
+                    support_time=0.1, alternating=True)
+        same_foot = rate(command=command, velocity=np.array([command, 0]), foot_contact=left,
+                         support_time=0.1, alternating=False)
+        assert walk > 1.3 * slide and walk > 1.1 * rush and walk > 1.3 * same_foot
 
 
 def test_lunging_and_falling_pays_less_than_standing_still():

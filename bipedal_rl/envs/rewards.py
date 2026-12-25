@@ -5,7 +5,8 @@ weights. No term refers to a reference motion or to time-dependent joint angles.
 
     upright posture    upright
     balance            alive, height, tilt_rate, capture_point
-    forward velocity   forward_velocity, progress, lateral_velocity, yaw_rate
+    forward velocity   forward_velocity, progress, speed_match,
+                       lateral_velocity, yaw_rate
     stepping           single_support, foot_slip
     energy usage       energy, torque
     control quality    action_change, joint_limit
@@ -60,6 +61,10 @@ def reward_terms(s: StepState, tolerance: dict) -> dict[str, float]:
         # Share of the commanded speed. Unlike forward_velocity, it pays nothing for
         # standing still, however slow the command, and nothing extra for rushing.
         "progress": float(np.clip(s.velocity[0] / s.command, -1, 1)) if s.command > 0 else 0.0,
+        # Also 0 for standing and 1 at the commanded speed, but too fast costs as
+        # much as too slow.
+        "speed_match": (float(np.clip(1 - abs(s.velocity[0] - s.command) / s.command, -1, 1))
+                        if s.command > 0 else 0.0),
         "lateral_velocity": s.velocity[1] ** 2,
         "yaw_rate": wz * wz,
         # Stepping only pays when asked to walk, for short phases, and with the

@@ -1,7 +1,8 @@
 # Changes to ppo.yaml for walking (train.py --settings configs/ppo_walk.yaml).
 learning_rate_final: 1.0e-4     # decays linearly from learning_rate
 critic_warmup_steps: 24_576     # 3 updates that only teach the critic the new reward
-initial_action_std: 0.32        # with 0.28 the balance policy survives 93% of 10 s, with 0.34 63%
+initial_action_std: null        # keep the starting policy's noise. The first trial used 0.32; from
+                                # its result, 10% more noise halves survival (50% to 27%)
 
 push_validation:                # all main directions: forward/backward alone hid a sideways loss
   forces: [2.0, 3.0]

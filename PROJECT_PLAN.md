@@ -588,6 +588,21 @@ Best checkpoint at 0 / 0.05 / 0.10 / 0.15 / 0.20 m/s commanded: 0.00 / 0.06 / 0.
 - **Causes, from the reward it actually collected** (per second): sliding costs only 0.004 against 1.40 for `progress`, so it is practically free. `progress` stops growing at the commanded speed but falls below it, and the speed varies within each step, so going too fast is the safe choice. Alternation earns 0.17 of a possible 0.5.
 - **Limits:** one training seed, 10 s episodes, flat floor.
 
+### 7.12 M5: second walking trial, set up before training
+
+`walk_trial2_500k`: one seed, 499,712 steps, starting from the best checkpoint of 7.11 (401k steps, sha256 `397d6e6d57e1`). Curriculum, tests and pass marks are those of 7.10. Three reward changes:
+
+| Problem in 7.11 | Change | Reward per second for the existing gait at 0.10 m/s |
+|---|---|---|
+| Sliding was free | `foot_slip` weight -0.1 → -10 | -0.004 → -0.37 |
+| Too fast was safer than too slow | `speed_match` replaces `progress` (weight 1.5): 1 at the commanded speed, 0 when standing, and equal cost on both sides | 1.41 → 0.72 |
+| Alternation hardly paid | `single_support` weight 0.5 → 1.5 | 0.17 → 0.50 |
+
+- **Walking still pays more than standing**, measured before training: 2.58 against 1.56 per second at 0.10 m/s, 2.55 against 1.97 at 0.05 m/s. With exploration noise: 2.15 against 1.32, and 1.65 against 1.32.
+- **One other setting differs:** exploration noise stays at the starting policy's level. Resetting it upwards, as in the first trial, would halve this gait's survival under noise (50% to 27%).
+- **Also compared:** the share of foot movement that is sliding (41% in 7.11, `scripts/gait_report.py`), and speed error.
+- Rewards of the two trials are not comparable, because the reward changed.
+
 ---
 
 ## 8. Interactive simulator
