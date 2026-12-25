@@ -67,11 +67,14 @@ def compare_pairs(policy: list, other: list) -> str:
 
 
 def run_episodes(make_env, controller, episodes, first_seed=TEST_SEED, batch=10,
-                 options=None):
+                 options=None, gait=False):
     """Run seeded episodes, several robots at a time to share network calls.
 
     `options` maps an episode index to the options of that episode's reset.
+    `gait` adds the step measurements of gait.py to every result.
     """
+    from .gait import GaitRecorder
+
     envs = [make_env() for _ in range(min(batch, episodes))]
     n = envs[0].action_space.shape[0]
     results = []
@@ -81,20 +84,25 @@ def run_episodes(make_env, controller, episodes, first_seed=TEST_SEED, batch=10,
             obs, info = env.reset(seed=seed,
                                   options=options(seed - first_seed) if options else None)
             active.append([env, obs, {"seed": seed, "command": info["command"], "reward": 0.0,
-                                      "steps": 0, "distance": 0.0}])
+                                      "steps": 0, "distance": 0.0},
+                           GaitRecorder(env) if gait else None])
         while active:
-            actions = controller(np.stack([obs for _, obs, _ in active]), n)
+            actions = controller(np.stack([item[1] for item in active]), n)
             running = []
             for item, action in zip(active, actions):
-                env, _, record = item
+                env, _, record, recorder = item
                 item[1], reward, terminated, truncated, info = env.step(action)
                 record["reward"] += reward
                 record["steps"] += 1
                 record["distance"] += info.get("velocity", 0.0) * env.dt
+                if recorder:
+                    recorder.observe(env, info)
                 if terminated or truncated:
                     record |= {"survived": truncated, "fall_reason": info["fall_reason"],
                                "pushes": info["pushes"], "seconds": record["steps"] * env.dt}
                     record["speed"] = record["distance"] / record["seconds"]
+                    if recorder and recorder.time:
+                        record |= recorder.result()
                     results.append(record)
                 else:
                     running.append(item)

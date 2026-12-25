@@ -1,5 +1,16 @@
-# S2: slow forward walking.
+# S2: slow forward walking. Evaluation uses these settings; training starts at the
+# first curriculum level and moves up only when the current level is mastered.
 command:
   speed: [0.10, 0.10]
 reward:
-  weights: {forward_velocity: 2.0, upright: 0.5, height: 0.2, single_support: 0.5, action_change: -0.01}
+  weights: {forward_velocity: 1.0, progress: 1.5, upright: 0.5, height: 0.2, single_support: 0.5, action_change: -0.01}
+curriculum:
+  levels:
+    # Find out how to step forward.
+    - command: {speed: [0.05, 0.10], stand_probability: 0.2}
+    # Steadier speed, with light pushes. Standing episodes keep the balance skill in use.
+    - command: {speed: [0.08, 0.12], stand_probability: 0.1}
+      push: {force: [0.5, 1.0]}
+    # Faster, with stronger pushes.
+    - command: {speed: [0.10, 0.15], stand_probability: 0.1}
+      push: {force: [1.0, 2.0]}

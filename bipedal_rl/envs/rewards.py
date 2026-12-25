@@ -5,7 +5,7 @@ weights. No term refers to a reference motion or to time-dependent joint angles.
 
     upright posture    upright
     balance            alive, height, tilt_rate, capture_point
-    forward velocity   forward_velocity, lateral_velocity, yaw_rate
+    forward velocity   forward_velocity, progress, lateral_velocity, yaw_rate
     stepping           single_support, foot_slip
     energy usage       energy, torque
     control quality    action_change, joint_limit
@@ -29,6 +29,7 @@ class StepState:
     foot_contact: np.ndarray      # (left, right) booleans
     foot_speed: np.ndarray        # (left, right) horizontal speed, m/s
     support_time: float           # s since the contact pattern last changed
+    alternating: bool             # on one foot, and the previous such phase used the other
     mean_power: float             # sum of |torque * speed| over the motors, W
     mean_square_torque: float     # sum over the motors, (N*m)^2
     action: np.ndarray
@@ -56,11 +57,15 @@ def reward_terms(s: StepState, tolerance: dict) -> dict[str, float]:
         # fall, so a useful step is rewarded while it happens.
         "capture_point": _closeness(s.capture_offset, tolerance["capture"]),
         "forward_velocity": _closeness(s.velocity[0] - s.command, tolerance["velocity"]),
+        # Share of the commanded speed. Unlike forward_velocity, it pays nothing for
+        # standing still, however slow the command, and nothing extra for rushing.
+        "progress": float(np.clip(s.velocity[0] / s.command, -1, 1)) if s.command > 0 else 0.0,
         "lateral_velocity": s.velocity[1] ** 2,
         "yaw_rate": wz * wz,
-        # Stepping only pays when asked to walk, and only for short phases, so
-        # the robot cannot collect it by balancing on one leg.
-        "single_support": float(one_foot and s.command > 0
+        # Stepping only pays when asked to walk, for short phases, and with the
+        # other foot than last time, so the robot cannot collect it by balancing
+        # on one leg or tapping one foot. When and how to step is not specified.
+        "single_support": float(one_foot and s.command > 0 and s.alternating
                                 and s.support_time < tolerance["support_time"]),
         "foot_slip": float(np.sum(s.foot_speed ** 2 * s.foot_contact)),
         "energy": s.mean_power,

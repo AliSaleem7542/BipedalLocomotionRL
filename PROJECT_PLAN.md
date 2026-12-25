@@ -533,6 +533,33 @@ The best checkpoint was chosen by validation reward only, then tested on separat
 - **Possible cause, not tested:** updates grow during training in all seeds (mean KL 0.015 to 0.022–0.023, above the 0.02 target) at a constant learning rate. A decaying learning rate is the usual remedy.
 - **For the report:** quote the mean of the three seeds. Seed 0 is the best of three, not a typical result.
 
+### 7.10 M5: first walking trial, set up before training
+
+One seed, 499,712 steps (61 updates), directly in 3D, starting from the best balance checkpoint (`exploration_1500k`, 1,335k steps, sha256 `dd66e9d74069`). The planar test planned earlier is skipped because the starting policy already balances in 3D.
+
+**Starting point, measured without training:** told to walk at 0.05–0.15 m/s, the balance policy survives every push-free episode but does not move (0.00 m/s). Any walking must come from this training.
+
+| Change | Reason |
+|---|---|
+| New reward term `progress` = speed / commanded speed, limited to ±1 | The existing speed term already pays a standing robot 37% at 0.10 m/s and 78% at 0.05 m/s. `progress` pays it nothing |
+| `single_support` is paid only when the feet alternate | Tapping one foot collected it before |
+| Exploration noise reset from 0.28 to 0.32 | The balance policy survives 93% of 10 s with 0.28, 63% with 0.34, 15% with 0.41 |
+| First 3 updates train only the critic | It has not seen the new reward, and its errors could destroy the starting policy |
+| Learning rate decays from 3e-4 to 1e-4 | Possible remedy for the late swings in 7.9 |
+| Strong-push validation in 4 directions, while walking | Forward and backward alone hid a sideways loss in 7.9 |
+
+No reward term refers to joint angles over time, step timing or a reference motion.
+
+**Curriculum** (`configs/stages/first_steps.yaml`). Every 50k steps, 40 noise-free episodes at the current level decide on promotion: ≥ 80% survive, ≥ 50% of the commanded speed, ≥ 5 forward steps per 10 s, ≥ 80% of steps alternate.
+
+| Level | Speed (m/s) | Standing episodes | Pushes |
+|---|---|---|---|
+| 1 | 0.05–0.10 | 20% | none |
+| 2 | 0.08–0.12 | 10% | 0.5–1 N |
+| 3 | 0.10–0.15 | 10% | 1–2 N |
+
+**Pass marks (S2), fixed beforehand,** for the best checkpoint by validation reward on 200 unseen episodes at 0.10 m/s, no noise: ≥ 80% survive 10 s; mean speed ≥ 0.05 m/s; ≥ 5 forward steps per 10 s; ≥ 80% of them alternate. A forward step means a foot is off the floor for ≥ 0.06 s and lands ≥ 1 cm further ahead while the other foot carries the robot. Baselines: standing still and the starting policy. Recovery from pushes while walking and the original balance task are reported as well (`python -m bipedal_rl.evaluation.walk_test`).
+
 ---
 
 ## 8. Interactive simulator

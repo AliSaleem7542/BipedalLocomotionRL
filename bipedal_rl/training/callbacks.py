@@ -13,12 +13,14 @@ from stable_baselines3.common.callbacks import BaseCallback
 from .. import runs
 from ..evaluation.evaluate import (
     VALIDATION_SEED, policy_controller, run_episodes, summarize, zero_controller)
+from ..envs import BipedEnv
+from ..envs.config import merge
+from ..evaluation.gait import summarize_gait
 from ..evaluation.push_test import DIRECTIONS, push_test
 from .guard import ResourceGuard, cpu_temperature
 
-STRONG_PUSHES = dict(forces=(3.0, 3.5, 4.0), starts=8,
-                     directions=(DIRECTIONS.index("forward"), DIRECTIONS.index("backward")),
-                     first_seed=50_000)
+PUSH_VALIDATION = dict(starts=8, first_seed=50_000)
+LEVEL_SEED = 60_000   # episodes that decide on curriculum promotion
 
 
 def peak_memory_mib() -> float:
@@ -70,7 +72,9 @@ class RunCallback(BaseCallback):
         self.push_log = CsvLog(self.folder / "push_validation.csv", step)
         self.guard = ResourceGuard(self.ppo["guard"], self._report)
         self.stop_reason = None
-        self.holding_still = push_test(self.config, {"zero": zero_controller}, **STRONG_PUSHES)["zero"]
+        self.holding_still = self._push_validation(zero_controller)
+        self._start_curriculum(step)
+        self._freeze_actor(step < self.ppo["critic_warmup_steps"])
         self.best_survival = self.best_recovery = -np.inf
         self.last_progress = step
         validated = self._replay_validation()
@@ -148,6 +152,8 @@ class RunCallback(BaseCallback):
             "cpu_temperature": cpu_temperature(),
             "available_mib": psutil.virtual_memory().available / 2**20,
             "action_std": self._action_std(),
+            "learning_rate": train.get("train/learning_rate", np.nan),
+            "level": self.level + 1,
             "approx_kl": train.get("train/approx_kl", np.nan),
             "value_loss": train.get("train/value_loss", np.nan),
             "explained_variance": train.get("train/explained_variance", np.nan),
@@ -165,10 +171,68 @@ class RunCallback(BaseCallback):
               f"survival {row['survival']:4.0%}  std {row['action_std']:.3f}  "
               f"{row['steps_per_second']:,.0f} steps/s  {row['memory_mib']:.0f} MiB  {row['cpu_temperature']:.0f} C", flush=True)
 
+        if self.actor_frozen and step >= self.ppo["critic_warmup_steps"]:
+            self._freeze_actor(False)
+            self._report("critic warm-up finished; the policy now learns too")
         if step - self.last_save >= self.ppo["checkpoint_every"]:
             self._save()
         if step - self.last_eval >= self.ppo["eval_every"]:
             self._evaluate()
+
+    def _freeze_actor(self, frozen):
+        """While frozen, only the critic learns: gradients from a critic that does
+        not know the new reward yet could destroy the policy we start from."""
+        policy = self.model.policy
+        for p in (*policy.mlp_extractor.policy_net.parameters(),
+                  *policy.action_net.parameters(), policy.log_std):
+            p.requires_grad_(not frozen)
+        self.actor_frozen = frozen
+
+    # -- curriculum ---------------------------------------------------------
+    def _start_curriculum(self, step):
+        self.curriculum = self.config["env"]["curriculum"]
+        self.level_log = CsvLog(self.folder / "curriculum.csv", step)
+        self.level = 0
+        if self.level_log.path.exists():
+            with self.level_log.path.open(newline="") as f:
+                promoted = [r["promoted"] == "True" for r in csv.DictReader(f)]
+            self.level = sum(promoted)
+        if self.curriculum["levels"]:
+            self.training_env.env_method("set_level", self.curriculum["levels"][self.level])
+
+    def _judge_level(self, step):
+        """Move to the next level once the current one is mastered without noise."""
+        rule = self.curriculum
+        level = merge(self.config["env"], rule["levels"][self.level])
+        results = run_episodes(lambda: BipedEnv(config=level, robot_config=self.config["robot"]),
+                               policy_controller(self.model), rule["episodes"], LEVEL_SEED, gait=True)
+        summary = summarize(results) | summarize_gait(results)
+        mastered = bool(summary["survival"] >= rule["min_survival"]
+                        and summary["speed_ratio"] >= rule["min_speed_ratio"]
+                        and summary["steps_per_10s"] >= rule["min_steps"]
+                        and summary["alternation"] >= rule["min_alternation"])
+        promoted = mastered and self.level + 1 < len(rule["levels"])
+        self.level_log.write({"steps": step, "level": self.level + 1, "mastered": mastered,
+                              "promoted": promoted} | {k: round(summary[k], 4) for k in (
+                                  "survival", "speed_ratio", "steps_per_10s", "alternation")})
+        self._report(f"LEVEL {self.level + 1}: survival {summary['survival']:.0%}, "
+                     f"speed {summary['speed_ratio']:.0%} of command, "
+                     f"{summary['steps_per_10s']:.1f} forward steps per 10 s, "
+                     f"{summary['alternation']:.0%} alternating"
+                     + (f" -> promoted to level {self.level + 2}" if promoted else
+                        " -> mastered" if mastered else ""))
+        if promoted:
+            self.level += 1
+            self.training_env.env_method("set_level", rule["levels"][self.level])
+
+    def _push_validation(self, controller):
+        """Recovered share per force (rows) and direction (columns)."""
+        rule = self.ppo["push_validation"]
+        command = self.config["env"]["command"]["speed"][1] if rule["walking"] else 0.0
+        ok = push_test(self.config, {"it": controller}, forces=rule["forces"], command=command,
+                       directions=[DIRECTIONS.index(d) for d in rule["directions"]],
+                       **PUSH_VALIDATION)["it"]
+        return ok.reshape(len(rule["forces"]), len(rule["directions"]), -1).mean(axis=2)
 
     def _action_std(self):
         """Exploration noise at states from the latest rollout (it may depend on the state)."""
@@ -186,30 +250,33 @@ class RunCallback(BaseCallback):
 
     def _evaluate(self):
         step = self.model.num_timesteps
-        summary = summarize(run_episodes(partial(runs.make_env, self.config),
-                                         policy_controller(self.model),
-                                         self.ppo["eval_episodes"], VALIDATION_SEED))
+        walking = self.config["env"]["command"]["speed"][1] > 0
+        results = run_episodes(partial(runs.make_env, self.config), policy_controller(self.model),
+                               self.ppo["eval_episodes"], VALIDATION_SEED, gait=walking)
+        summary, gait = summarize(results), summarize_gait(results)
         self.evaluations.write({"steps": step} | {
-            k: summary[k] for k in ("episodes", "survival", "seconds", "reward", "speed", "command")})
+            k: summary[k] for k in ("episodes", "survival", "seconds", "reward", "speed", "command")} | gait)
         self.last_eval = step
         if summary["reward"] > self.best:
             self.best = summary["reward"]
             runs.save_model(self.model, self.folder / "checkpoints" / "best.zip")
         print(f"{step:>10,} steps  EVALUATION without noise: reward {summary['reward']:.2f}, "
-              f"episode {summary['seconds']:.2f} s, survival {summary['survival']:.0%}", flush=True)
+              f"episode {summary['seconds']:.2f} s, survival {summary['survival']:.0%}"
+              + (f", speed {gait['walk_speed']:+.3f} m/s, {gait['steps_per_10s']:.1f} forward steps "
+                 f"per 10 s, {gait['alternation']:.0%} alternating" if gait else ""), flush=True)
 
-        recovered = push_test(self.config, {"policy": policy_controller(self.model)},
-                              **STRONG_PUSHES)["policy"]
-        shape = (len(STRONG_PUSHES["forces"]), 2, STRONG_PUSHES["starts"])
+        recovered, rule = self._push_validation(policy_controller(self.model)), self.ppo["push_validation"]
         row, text = {"steps": step}, []
-        for name, ok in (("policy", recovered), ("holding_still", self.holding_still)):
-            rates = ok.reshape(shape).mean(axis=2)
-            for d, direction in enumerate(("forward", "backward")):
+        for name, rates in (("policy", recovered), ("holding_still", self.holding_still)):
+            for d, direction in enumerate(rule["directions"]):
                 row |= {f"{name}/{direction}_{f:g}N": float(rates[i, d])
-                        for i, f in enumerate(STRONG_PUSHES["forces"])}
+                        for i, f in enumerate(rule["forces"])}
                 text.append(f"{name} {direction} " + "/".join(f"{r:.0%}" for r in rates[:, d]))
         self.push_log.write(row)
-        print(f"{step:>10,} steps  3/3.5/4 N pushes, no noise: " + ", ".join(text), flush=True)
+        print(f"{step:>10,} steps  {'/'.join(f'{f:g}' for f in rule['forces'])} N pushes, no noise: "
+              + ", ".join(text), flush=True)
+        if self.curriculum["levels"]:
+            self._judge_level(step)
 
         self._judge_progress(step, summary["survival"], float(recovered.mean()))
         rule = self.ppo["early_stopping"]

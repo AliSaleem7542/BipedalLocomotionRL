@@ -22,9 +22,13 @@ import gymnasium as gym
 import numpy as np
 
 from ..robot import Biped, load_config
-from .config import load_stage
+from .config import load_stage, merge
 from .rewards import StepState, reward_terms, weighted_reward
 from .terminations import fall_reason
+
+
+MIN_SUPPORT_TIME = 0.06   # s on one foot before it counts as a phase, not contact flicker
+LEVEL_SETTINGS = {"command", "push", "reset_noise"}   # what a curriculum level may change
 
 
 class BipedEnv(gym.Env):
@@ -34,6 +38,7 @@ class BipedEnv(gym.Env):
                  robot_config=None):
         """`config` and `robot_config` replace the settings read from configs/."""
         self.cfg = config if config is not None else load_stage(stage)
+        self._stage_cfg = self._next_cfg = self.cfg
         self.robot = robot = Biped(
             robot_config if robot_config is not None
             else load_config(hip_roll=hip_roll, planar=planar))
@@ -59,12 +64,19 @@ class BipedEnv(gym.Env):
         self.action_space = gym.spaces.Box(-1.0, 1.0, (n,), np.float32)
         self._running = False
 
+    def set_level(self, changes: dict):
+        """Apply a curriculum level: changes to the stage, from the next reset on."""
+        if not changes.keys() <= LEVEL_SETTINGS:
+            raise KeyError(f"a level may only change {sorted(LEVEL_SETTINGS)}")
+        self._next_cfg = merge(self._stage_cfg, changes)
+
     # -- Gymnasium API ------------------------------------------------------
     def reset(self, *, seed=None, options=None):
         """Options: {"command": speed} fixes the commanded speed;
         {"push": {"force": (x, y), "time": s}} replaces random pushes by one push.
         """
         super().reset(seed=seed)
+        self.cfg = self._next_cfg
         rng, robot, n = self.np_random, self.robot, self.robot.num_joints
         noise = self.cfg["reset_noise"]
         tilt = math.radians(noise["tilt"])
@@ -85,6 +97,8 @@ class BipedEnv(gym.Env):
         self._action = np.zeros(n)
         self._contact = self._foot_contact()
         self._support_time = 0.0
+        self._support_foot = None   # last foot the robot stood on alone
+        self._alternating = False
         self._push_end = None
         self._pushes = 0
         self._fixed_push = options.get("push")
@@ -125,11 +139,13 @@ class BipedEnv(gym.Env):
             same = np.array_equal(contact, self._contact)
             self._support_time = self._support_time + self.dt if same else 0.0
             self._contact = contact
+            self._update_support(contact)
             state = self._step_state(previous, terminated)
             terms = reward_terms(state, reward_cfg["tolerance"])
             self._obs = self._observe()
             info["velocity"] = float(state.velocity[0])
             info["power"] = state.mean_power
+            info["foot_contact"] = contact
         parts = weighted_reward(terms, reward_cfg["weights"], self.dt)
         info["reward_terms"] = parts
         return self._obs.copy(), sum(parts.values()), terminated, truncated, info
@@ -137,6 +153,17 @@ class BipedEnv(gym.Env):
     # -- internals ----------------------------------------------------------
     def _foot_contact(self):
         return self.robot.foot_forces() > self.cfg["contact_threshold"]
+
+    def _update_support(self, contact):
+        """Track whether single-support phases alternate between the feet."""
+        if contact[0] == contact[1]:
+            self._alternating = False
+            return
+        foot = int(contact[1])
+        if self._support_time == 0.0:   # this phase has just begun
+            self._alternating = foot != self._support_foot
+        if self._support_time >= MIN_SUPPORT_TIME - 1e-9:
+            self._support_foot = foot
 
     def _observe(self):
         robot = self.robot
@@ -160,6 +187,7 @@ class BipedEnv(gym.Env):
             foot_contact=self._contact,
             foot_speed=robot.foot_speeds(),
             support_time=self._support_time,
+            alternating=self._alternating,
             mean_power=robot.mean_power,
             mean_square_torque=robot.mean_square_torque,
             action=self._action,

@@ -44,8 +44,9 @@ def push_trials(forces, starts, directions=range(len(DIRECTIONS))):
 
 
 def push_test(config, controllers, forces, starts, directions=range(len(DIRECTIONS)),
-              first_seed=FIRST_SEED) -> dict[str, np.ndarray]:
-    """Success of every trial (in `push_trials` order) for each controller."""
+              first_seed=FIRST_SEED, command=0.0) -> dict[str, np.ndarray]:
+    """Success of every trial (in `push_trials` order) for each controller.
+    With a `command` the robot is told to walk at that speed throughout."""
     from ..envs import BipedEnv
 
     trials = push_trials(forces, starts, directions)
@@ -54,7 +55,7 @@ def push_test(config, controllers, forces, starts, directions=range(len(DIRECTIO
     def options(i):
         force, direction, _ = trials[i]
         angle = direction * 2 * math.pi / len(DIRECTIONS)
-        return {"push": {"force": (force * math.cos(angle), force * math.sin(angle)),
+        return {"command": command, "push": {"force": (force * math.cos(angle), force * math.sin(angle)),
                          "time": PUSH_TIME}}
 
     return {name: np.array([r["survived"] for r in run_episodes(

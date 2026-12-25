@@ -290,12 +290,32 @@ def test_energy_counts_braking_as_effort():
 def test_support_timer_restarts_when_the_contact_pattern_changes(monkeypatch):
     env = BipedEnv(config=quiet_config("walk"))
     env.reset(seed=0, options={"command": 0.2})
-    left, both = np.array([True, False]), np.array([True, True])
-    pattern = [left] * 20 + [both] * 3 + [left] * 2
+    left, right, both = (np.array(c) for c in ((True, False), (False, True), (True, True)))
+    flicker = [right] * 2 + [left] * 2   # too short to count as a step with the right foot
+    pattern = ([both] + [left] * 20 + [both] * 3 + [left] * 2 + [both] + [right] * 5
+               + [left] * 5 + flicker)
     paid = []
     for contact in pattern:
         monkeypatch.setattr(env, "_foot_contact", lambda c=contact: c)
         info = env.step(zero(env))[4]
         paid.append(info["reward_terms"]["single_support"] > 0)
-    # Paid at 0.00 ... 0.34 s (18 steps), stops, and is available again later.
-    assert paid == [True] * 18 + [False] * 2 + [False] * 3 + [True] * 2
+    # Paid at 0.00 ... 0.34 s (18 steps), then only again after using the other foot.
+    assert paid == ([False] + [True] * 18 + [False] * 2 + [False] * 3 + [False] * 2 + [False]
+                    + [True] * 5 + [True] * 5 + [True] * 2 + [False] * 2)
+
+
+def test_curriculum_levels_apply_from_the_next_reset_and_keep_the_spaces():
+    env = BipedEnv("first_steps")
+    levels = env.cfg["curriculum"]["levels"]
+    assert env.reset(seed=0)[1]["command"] == pytest.approx(0.10)
+    env.set_level(levels[2])
+    assert env.cfg["push"]["force"] == [0, 0]     # the running episode is not changed
+    commands = [env.reset(seed=s)[1]["command"] for s in range(100)]
+    walking = [c for c in commands if c > 0]
+    assert 0.10 <= min(walking) and max(walking) <= 0.15 and 0 < len(walking) < 100
+    assert env.cfg["push"]["force"] == [1, 2]
+    env.set_level(levels[0])                      # relative to the stage, not to level 3
+    env.reset(seed=0)
+    assert env.cfg["push"]["force"] == [0, 0]
+    with pytest.raises(KeyError):
+        env.set_level({"reward": {}})

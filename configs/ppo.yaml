@@ -5,6 +5,9 @@ steps_per_env: 2048
 minibatch: 512
 epochs: 5
 learning_rate: 3.0e-4
+learning_rate_final: null    # set to decay linearly over the run
+critic_warmup_steps: 0       # with --init-from: train only the critic at first
+initial_action_std: null     # with --init-from: exploration noise to restart with
 target_kl: 0.02
 gamma: 0.99
 gae_lambda: 0.95
@@ -22,6 +25,11 @@ checkpoint_every: 100_000    # steps; the last state is always saved as well
 keep_checkpoints: 3          # newest ones; step 0 and the best are always kept
 eval_every: 50_000           # steps; step 0 is evaluated too, as the reference
 eval_episodes: 50
+
+push_validation:             # noise-free strong pushes, tested at every evaluation
+  forces: [3.0, 3.5, 4.0]
+  directions: [forward, backward]
+  walking: false             # true: pushed while commanded to walk
 
 early_stopping:              # judged on noise-free validation only
   patience: 0                # stop after this many steps without progress; 0 = never

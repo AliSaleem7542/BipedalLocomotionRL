@@ -3,6 +3,10 @@
     python -m bipedal_rl.training.train --stage balance --steps 1000000 --name balance_1
     python -m bipedal_rl.training.train --resume runs/balance_1 --steps 1000000
 
+    python -m bipedal_rl.training.train --stage first_steps --steps 500000 --name walk_1 \\
+        --init-from runs/balance_1 --settings configs/ppo_walk.yaml
+
+--init-from starts a new run from another run's policy, which is only read.
 Add --copy-to NAME when resuming to continue in a copy and keep the original run
 untouched. Training pauses when the CPU overheats (configs/ppo.yaml, guard).
 
@@ -11,19 +15,23 @@ untouched. Training pauses when the CPU overheats (configs/ppo.yaml, guard).
 """
 import argparse
 import json
+import math
 import shutil
 import time
 from pathlib import Path
 
+import numpy as np
 import torch
 import yaml
 from stable_baselines3 import PPO
 from stable_baselines3.common.logger import configure
 from stable_baselines3.common.monitor import Monitor
+from stable_baselines3.common.utils import LinearSchedule
 from stable_baselines3.common.vec_env import DummyVecEnv
 
 from .. import runs
 from ..envs.config import CONFIG_DIR, merge, stage_names
+from ..evaluation.evaluate import policy_controller, run_episodes
 from .callbacks import CsvLog, RunCallback, peak_memory_mib
 from .guard import cpu_temperature, wait_until_cool
 
@@ -36,17 +44,55 @@ def _vec_env(config):
     return DummyVecEnv([lambda: Monitor(runs.make_env(config))] * config["ppo"]["envs"])
 
 
+def measure_action_std(model, make_env, episodes=10, first_seed=39_000) -> float:
+    """Mean exploration noise at the states the policy visits while exploring."""
+    visited, policy = [], policy_controller(model, noise=True)
+
+    def record(obs, n):
+        visited.append(obs.copy())
+        return policy(obs, n)
+
+    run_episodes(make_env, record, episodes, first_seed)
+    with torch.no_grad():
+        distribution = model.policy.get_distribution(torch.as_tensor(np.concatenate(visited)))
+    return float(distribution.distribution.stddev.mean())
+
+
+def start_from(model: PPO, config: dict):
+    """Copy another run's networks into a new model, with a fresh optimiser."""
+    path = runs.ROOT / config["init"]["checkpoint"]
+    if runs.file_hash(path) != config["init"]["sha256"]:
+        raise ValueError(f"{path} has changed since this run was created")
+    source = PPO.load(path, device="cpu")
+    if source.use_sde != model.use_sde:
+        raise ValueError("the starting policy uses the other exploration method; check --sde")
+    model.policy.load_state_dict(source.policy.state_dict())
+    target = config["ppo"]["initial_action_std"]
+    if target:
+        # Training has made the noise too small to try anything new. It is
+        # proportional to exp(log_std), so one common shift sets its mean level;
+        # the second pass allows for the states that the new noise leads to.
+        for _ in range(2):
+            measured = measure_action_std(model, lambda: runs.make_env(config))
+            model.policy.log_std.data += math.log(target / measured)
+        print(f"exploration noise reset to an action std of {target}")
+
+
 def new_model(config) -> PPO:
     p = config["ppo"]
     layers, sde = list(p["hidden_layers"]), p["sde"]
-    return PPO(
+    rate, final = p["learning_rate"], p["learning_rate_final"]
+    model = PPO(
         "MlpPolicy", _vec_env(config), device="cpu", seed=config["seed"],
         n_steps=p["steps_per_env"], batch_size=p["minibatch"], n_epochs=p["epochs"],
-        learning_rate=p["learning_rate"], target_kl=p["target_kl"], gamma=p["gamma"],
+        learning_rate=LinearSchedule(rate, final, 1.0) if final else rate, target_kl=p["target_kl"], gamma=p["gamma"],
         gae_lambda=p["gae_lambda"], clip_range=p["clip_range"], ent_coef=p["entropy_coef"],
         use_sde=sde["enabled"], sde_sample_freq=sde["hold_steps"] if sde["enabled"] else -1,
         policy_kwargs={"net_arch": {"pi": layers, "vf": layers},
                        "log_std_init": sde["log_std_init"] if sde["enabled"] else p["log_std_init"]})
+    if "init" in config:
+        start_from(model, config)
+    return model
 
 
 def resume_model(folder: Path, config) -> PPO:
@@ -55,6 +101,9 @@ def resume_model(folder: Path, config) -> PPO:
     # Loading re-applies the original seed. Move on, or the resumed run would
     # replay the same random episodes from the beginning.
     model.set_random_seed(config["seed"] + model.num_timesteps)
+    if config["ppo"]["learning_rate_final"]:   # the decay has run its course
+        model.learning_rate = config["ppo"]["learning_rate_final"]
+        model._setup_lr_schedule()
     return model
 
 
@@ -110,11 +159,15 @@ def main():
     new.add_argument("--seed", type=int, default=0)
     new.add_argument("--hip-roll", action="store_true", help="8-joint robot")
     new.add_argument("--sde", action="store_true", help="exploration noise that persists for 0.1 s")
+    new.add_argument("--init-from", type=Path, metavar="RUN", help="start from this run's policy")
+    new.add_argument("--init-checkpoint", default="best", help="best (default), latest or a step")
+    new.add_argument("--settings", type=Path, help="YAML file with changes to configs/ppo.yaml")
     new.add_argument("--planar", action="store_true", help="sideways motion locked")
     args = parser.parse_args()
 
     if args.resume:
-        if args.stage or args.name or args.hip_roll or args.planar or args.seed or args.sde:
+        if (args.stage or args.name or args.hip_roll or args.planar or args.seed or args.sde
+                or args.init_from or args.settings):
             parser.error("--resume keeps the run's own settings; it cannot be combined with new-run options")
         folder = args.resume
         if args.copy_to:
@@ -126,9 +179,22 @@ def main():
         folder = runs.RUNS_DIR / (args.name or f"{args.stage}_{time.strftime('%Y%m%d_%H%M%S')}")
         if folder.exists():
             parser.error(f"{folder} already exists; choose another --name or use --resume")
-        ppo = load_ppo_config(sde={"enabled": args.sde})
+        ppo = load_ppo_config(**(yaml.safe_load(args.settings.read_text()) if args.settings else {}))
+        ppo["sde"]["enabled"] |= args.sde
+        init = None
+        if args.init_from:
+            source = runs.load_run(args.init_from)
+            checkpoint = runs.find_checkpoint(args.init_from, args.init_checkpoint).resolve()
+            # The networks and their exploration method must match to be copied.
+            ppo["sde"], ppo["hidden_layers"] = source["ppo"]["sde"], source["ppo"]["hidden_layers"]
+            init = {"checkpoint": str(checkpoint.relative_to(runs.ROOT)),
+                    "sha256": runs.file_hash(checkpoint)}
         config = runs.create_run(folder, args.stage, ppo, args.seed,
                                  hip_roll=args.hip_roll, planar=args.planar)
+        if init:
+            if config["robot"] != source["robot"]:
+                parser.error("the starting policy was trained on a different robot")
+            config["init"] = init
     # Monitoring only: nothing here changes what or how the policy learns.
     if args.eval_every:
         config["ppo"]["eval_every"] = args.eval_every
