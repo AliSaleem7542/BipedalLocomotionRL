@@ -11,18 +11,19 @@ import torch
 from stable_baselines3.common.callbacks import BaseCallback
 
 from .. import runs
-from ..evaluation.evaluate import VALIDATION_SEED, policy_controller, run_episodes, summarize
+from ..evaluation.evaluate import (
+    VALIDATION_SEED, policy_controller, run_episodes, summarize, zero_controller)
+from ..evaluation.push_test import DIRECTIONS, push_test
+from .guard import ResourceGuard, cpu_temperature
+
+STRONG_PUSHES = dict(forces=(3.0, 3.5, 4.0), starts=8,
+                     directions=(DIRECTIONS.index("forward"), DIRECTIONS.index("backward")),
+                     first_seed=50_000)
 
 
 def peak_memory_mib() -> float:
     """Highest resident memory of this process so far (Linux reports KiB)."""
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
-
-
-def cpu_temperature() -> float:
-    sensors = getattr(psutil, "sensors_temperatures", dict)()
-    readings = [s.current for s in sensors.get("coretemp", [])]
-    return max(readings, default=np.nan)
 
 
 class CsvLog:
@@ -66,6 +67,12 @@ class RunCallback(BaseCallback):
         step = self.model.num_timesteps
         self.progress = CsvLog(self.folder / "progress.csv", step)
         self.evaluations = CsvLog(self.folder / "evaluations.csv", step)
+        self.push_log = CsvLog(self.folder / "push_validation.csv", step)
+        self.guard = ResourceGuard(self.ppo["guard"], self._report)
+        self.stop_reason = None
+        self.holding_still = push_test(self.config, {"zero": zero_controller}, **STRONG_PUSHES)["zero"]
+        self.best_survival = self.best_recovery = -np.inf
+        self.last_progress = step
         self.last_save = self.last_eval = step
         self.best = -np.inf
         if self.evaluations.path.exists():
@@ -77,6 +84,8 @@ class RunCallback(BaseCallback):
         if step == 0:
             self._save()
             self._evaluate()
+        elif self.ppo["early_stopping"]["patience"]:
+            self._evaluate()   # the reference that further training must beat
 
     def _on_rollout_start(self):
         self._after_update()
@@ -91,7 +100,17 @@ class RunCallback(BaseCallback):
             if done:
                 self.episodes.append((info["episode"]["r"], info["episode"]["l"],
                                       info["fall_reason"] is None))
+        self.stop_reason = self.stop_reason or self.guard.check()
+        if self.stop_reason:
+            self._report(f"STOPPING: {self.stop_reason}")
+            return False
         return True
+
+    def _report(self, message):
+        line = f"{self.model.num_timesteps:>10,} steps  {message}"
+        print(line, flush=True)
+        with (self.folder / "events.log").open("a") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} {line}\n")
 
     def _on_rollout_end(self):
         # Copied now, because SB3 empties the buffer before the progress row is written.
@@ -177,3 +196,27 @@ class RunCallback(BaseCallback):
             runs.save_model(self.model, self.folder / "checkpoints" / "best.zip")
         print(f"{step:>10,} steps  EVALUATION without noise: reward {summary['reward']:.2f}, "
               f"episode {summary['seconds']:.2f} s, survival {summary['survival']:.0%}", flush=True)
+
+        recovered = push_test(self.config, {"policy": policy_controller(self.model)},
+                              **STRONG_PUSHES)["policy"]
+        shape = (len(STRONG_PUSHES["forces"]), 2, STRONG_PUSHES["starts"])
+        row, text = {"steps": step}, []
+        for name, ok in (("policy", recovered), ("holding_still", self.holding_still)):
+            rates = ok.reshape(shape).mean(axis=2)
+            for d, direction in enumerate(("forward", "backward")):
+                row |= {f"{name}/{direction}_{f:g}N": float(rates[i, d])
+                        for i, f in enumerate(STRONG_PUSHES["forces"])}
+                text.append(f"{name} {direction} " + "/".join(f"{r:.0%}" for r in rates[:, d]))
+        self.push_log.write(row)
+        print(f"{step:>10,} steps  3/3.5/4 N pushes, no noise: " + ", ".join(text), flush=True)
+
+        # Progress: clearly better survival, or more recovered strong pushes.
+        rule = self.ppo["early_stopping"]
+        recovery = float(recovered.mean())
+        if (summary["survival"] >= self.best_survival + rule["min_survival_gain"]
+                or recovery > self.best_recovery):
+            self.last_progress = step
+        self.best_survival = max(self.best_survival, summary["survival"])
+        self.best_recovery = max(self.best_recovery, recovery)
+        if rule["patience"] and step - self.last_progress >= rule["patience"]:
+            self.stop_reason = f"no validation progress for {step - self.last_progress:,} steps"

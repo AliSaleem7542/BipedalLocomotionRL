@@ -38,16 +38,17 @@ def training_forces(config):
     return tuple(np.arange(low, high + 0.01, 0.5))
 
 
-def push_trials(forces, starts):
+def push_trials(forces, starts, directions=range(len(DIRECTIONS))):
     """(force, direction index, start index) of every trial, in order."""
-    return [(f, d, s) for f in forces for d in range(len(DIRECTIONS)) for s in range(starts)]
+    return [(f, d, s) for f in forces for d in directions for s in range(starts)]
 
 
-def push_test(config, controllers, forces, starts) -> dict[str, np.ndarray]:
+def push_test(config, controllers, forces, starts, directions=range(len(DIRECTIONS)),
+              first_seed=FIRST_SEED) -> dict[str, np.ndarray]:
     """Success of every trial (in `push_trials` order) for each controller."""
     from ..envs import BipedEnv
 
-    trials = push_trials(forces, starts)
+    trials = push_trials(forces, starts, directions)
     settings = merge(load_stage("stand"), {"episode_seconds": PUSH_TIME + 4.0})
 
     def options(i):
@@ -58,7 +59,7 @@ def push_test(config, controllers, forces, starts) -> dict[str, np.ndarray]:
 
     return {name: np.array([r["survived"] for r in run_episodes(
                 lambda: BipedEnv(config=settings, robot_config=config["robot"]),
-                controller, len(trials), FIRST_SEED, options=options)])
+                controller, len(trials), first_seed, options=options)])
             for name, controller in controllers.items()}
 
 

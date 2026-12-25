@@ -14,7 +14,8 @@ from bipedal_rl.evaluation.evaluate import (
 from bipedal_rl.evaluation.plots import plot_learning_curves
 from bipedal_rl.evaluation.push_test import push_test, push_trials, training_forces
 from bipedal_rl.training.callbacks import CsvLog
-from bipedal_rl.training.train import load_ppo_config, resume_model, train
+from bipedal_rl.training.guard import ResourceGuard
+from bipedal_rl.training.train import copy_run, load_ppo_config, resume_model, train
 
 TINY = dict(steps_per_env=128, minibatch=128, epochs=2, eval_every=512, eval_episodes=2,
             checkpoint_every=512, keep_checkpoints=2, hidden_layers=[16, 16])
@@ -279,6 +280,90 @@ def test_both_exploration_methods_start_with_the_same_noise_level():
             distribution = model.policy.get_distribution(torch.as_tensor(np.concatenate(obs)))
         levels.append(float(distribution.distribution.stddev.mean()))
     assert levels[0] == pytest.approx(levels[1], rel=0.05)
+
+
+class FakeLaptop:
+    """Scripted sensors: each check consumes one second."""
+
+    def __init__(self, temperatures, throttles=(), memory=4000):
+        self.temperatures, self.throttles, self.available = list(temperatures), dict(throttles), memory
+        self.now, self.count, self.log = 0, 0, []
+
+    def temperature(self):
+        return self.temperatures[min(self.now, len(self.temperatures) - 1)]
+
+    def throttling(self):
+        self.count = max(self.count, max((n for t, n in self.throttles.items() if t <= self.now), default=0))
+        return self.count
+
+    def guard(self):
+        settings = load_ppo_config()["guard"]
+        return ResourceGuard(settings, self.log.append, temperature=self.temperature,
+                             throttling=self.throttling, memory=lambda: self.available,
+                             clock=lambda: self.now, sleep=self.sleep)
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def run(self, seconds):
+        guard = self.guard()
+        while self.now < seconds:
+            reason = guard.check()
+            if reason:
+                return guard, reason
+            self.now += 1
+        return guard, None
+
+
+def test_guard_ignores_short_peaks():
+    guard, reason = FakeLaptop(([70] * 5 + [95] * 8) * 5).run(60)
+    assert guard.pauses == 0 and reason is None and guard.peak == 95
+
+
+def test_guard_pauses_when_heat_is_sustained_and_then_continues():
+    laptop = FakeLaptop([80] * 10 + [93] * 20 + [60] * 100)
+    guard, reason = laptop.run(100)
+    assert guard.pauses == 1 and reason is None
+    assert "above 90 C" in laptop.log[0] and "resuming" in laptop.log[1]
+
+
+def test_guard_pauses_at_once_on_thermal_throttling():
+    guard, reason = FakeLaptop([60] * 100, throttles={20: 3}).run(50)
+    assert guard.pauses == 1 and reason is None
+
+
+def test_guard_stops_when_pausing_does_not_help():
+    _, reason = FakeLaptop([95] * 2000).run(1500)
+    assert reason == "the CPU did not cool down"
+    throttles = {t: t for t in range(10, 500, 10)}
+    guard, reason = FakeLaptop([60] * 600, throttles=throttles).run(500)
+    assert guard.pauses == 4 and "overheating again" in reason
+
+
+def test_guard_stops_when_memory_runs_low():
+    assert "memory" in FakeLaptop([50] * 9, memory=100).run(5)[1]
+
+
+def test_stopping_saves_and_early_stopping_works(tmp_path):
+    folder = tmp_path / "early"
+    ppo = load_ppo_config(**TINY, early_stopping={"patience": 512, "min_survival_gain": 2.0})
+    config = runs.create_run(folder, "balance", ppo, seed=0)
+    model = train(folder, config, 20_000)
+    assert model.num_timesteps < 6000
+    assert "no validation progress" in (folder / "events.log").read_text()
+    assert runs.checkpoint_step(runs.find_checkpoint(folder)) == model.num_timesteps
+    log = rows(folder / "push_validation.csv")
+    assert float(log[0]["holding_still/forward_4N"]) == 0 and int(log[0]["steps"]) == 0
+
+
+def test_continuing_in_a_copy_leaves_the_original_untouched(run, tmp_path, monkeypatch):
+    folder, _, _ = run
+    monkeypatch.setattr(runs, "RUNS_DIR", tmp_path)
+    before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    copy = copy_run(folder, "copy")
+    model = train(copy, runs.load_run(copy), 1024, resume=True)
+    assert model.num_timesteps == 3072
+    assert {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()} == before
 
 
 def test_sign_test():

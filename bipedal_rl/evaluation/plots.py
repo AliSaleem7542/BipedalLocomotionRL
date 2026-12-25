@@ -70,6 +70,32 @@ def plot_learning_curves(folder: Path) -> Path:
     return path
 
 
+def plot_validation(folder: Path) -> Path | None:
+    """Strong pushes recovered without noise, over the course of training."""
+    if not (folder / "push_validation.csv").exists():
+        return None
+    data = _read(folder / "push_validation.csv")
+    x = data["steps"] / 1000
+    fig, axes = plt.subplots(2, 3, figsize=(12, 6), sharex=True)
+    for row, direction in zip(axes, ("forward", "backward")):
+        for ax, force in zip(row, ("3", "3.5", "4")):
+            _style(ax, f"{direction.capitalize()}, {force} N", percent=True)
+            ax.plot(x, data[f"policy/{direction}_{force}N"], color=BLUE, linewidth=2, marker="o",
+                    markersize=6, markeredgecolor="white", label="policy, no noise")
+            ax.plot(x, data[f"holding_still/{direction}_{force}N"], color=AQUA, linewidth=2,
+                    label="holding still")
+    for ax in axes[1]:
+        ax.set_xlabel("thousand steps", fontsize=9, color=MUTED)
+    fig.suptitle(f"Strong pushes recovered: {folder.name}", x=0.01, ha="left", fontsize=13, color=INK)
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper right", ncol=2, frameon=False,
+               fontsize=9, labelcolor=INK)
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    path = folder / "push_validation.png"
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+    return path
+
+
 def plot_push_recovery(folder: Path, forces, by_force: dict, directions, by_direction: dict) -> Path:
     fig, (left, right) = plt.subplots(1, 2, figsize=(13, 4.6), width_ratios=(1, 1.5))
     _style(left, "Pushes recovered, by strength (all directions)", percent=True)
@@ -94,4 +120,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run", type=Path)
-    print("saved", plot_learning_curves(parser.parse_args().run))
+    run = parser.parse_args().run
+    print("saved", plot_learning_curves(run), plot_validation(run))

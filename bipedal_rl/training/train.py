@@ -3,10 +3,15 @@
     python -m bipedal_rl.training.train --stage balance --steps 1000000 --name balance_1
     python -m bipedal_rl.training.train --resume runs/balance_1 --steps 1000000
 
+Add --copy-to NAME when resuming to continue in a copy and keep the original run
+untouched. Training pauses when the CPU overheats (configs/ppo.yaml, guard).
+
 --steps is the number of additional steps, rounded up to whole PPO updates of
 8192. Ctrl+C stops safely: the last completed update is saved and can be resumed.
 """
 import argparse
+import json
+import shutil
 import time
 from pathlib import Path
 
@@ -20,6 +25,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv
 from .. import runs
 from ..envs.config import CONFIG_DIR, merge, stage_names
 from .callbacks import CsvLog, RunCallback, peak_memory_mib
+from .guard import cpu_temperature, wait_until_cool
 
 
 def load_ppo_config(**overrides) -> dict:
@@ -72,10 +78,20 @@ def train(folder: Path, config: dict, steps: int, *, resume=False) -> PPO:
     CsvLog(folder / "sessions.csv", first).write({
         "steps": model.num_timesteps, "new_steps": done, "seconds": round(seconds, 1),
         "steps_per_second": round(done / seconds, 1), "peak_memory_mib": round(peak_memory_mib(), 1)})
+    print(f"peak CPU temperature {callback.guard.peak:.0f} C, {callback.guard.pauses} thermal pauses")
     print(f"{done:,} steps in {seconds:.1f} s ({done / seconds:,.0f} steps/s including evaluation), "
           f"peak memory {peak_memory_mib():.0f} MiB\n"
           f"saved {runs.find_checkpoint(folder)}")
     return model
+
+
+def copy_run(source: Path, name: str) -> Path:
+    """Copy a run to continue it elsewhere. Validation starts afresh in the copy,
+    because its settings may differ from the original's."""
+    folder = runs.RUNS_DIR / name
+    shutil.copytree(source, folder, ignore=shutil.ignore_patterns(
+        "evaluations.csv", "push_validation.csv", "events.log", "best.zip", "*.png", "push_test.csv"))
+    return folder
 
 
 def main():
@@ -83,6 +99,11 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--steps", type=int, required=True)
     parser.add_argument("--resume", type=Path, metavar="RUN", help="continue this run folder")
+    parser.add_argument("--copy-to", metavar="NAME", help="with --resume: continue in a copy")
+    parser.add_argument("--eval-every", type=int, help="steps between evaluations")
+    parser.add_argument("--eval-episodes", type=int)
+    parser.add_argument("--patience", type=int, help="stop after this many steps without progress")
+    parser.add_argument("--cool-below", type=float, help="wait for this CPU temperature (C) first")
     new = parser.add_argument_group("new run")
     new.add_argument("--stage", choices=stage_names())
     new.add_argument("--name", help="run folder name (default: stage and time)")
@@ -94,8 +115,11 @@ def main():
 
     if args.resume:
         if args.stage or args.name or args.hip_roll or args.planar or args.seed or args.sde:
-            parser.error("--resume keeps the run's own settings; give only --steps")
-        folder, config = args.resume, runs.load_run(args.resume)
+            parser.error("--resume keeps the run's own settings; it cannot be combined with new-run options")
+        folder = args.resume
+        if args.copy_to:
+            folder = copy_run(folder, args.copy_to)
+        config = runs.load_run(folder)
     else:
         if not args.stage:
             parser.error("give --stage for a new run, or --resume")
@@ -105,6 +129,18 @@ def main():
         ppo = load_ppo_config(sde={"enabled": args.sde})
         config = runs.create_run(folder, args.stage, ppo, args.seed,
                                  hip_roll=args.hip_roll, planar=args.planar)
+    # Monitoring only: nothing here changes what or how the policy learns.
+    if args.eval_every:
+        config["ppo"]["eval_every"] = args.eval_every
+    if args.eval_episodes:
+        config["ppo"]["eval_episodes"] = args.eval_episodes
+    if args.patience is not None:
+        config["ppo"]["early_stopping"]["patience"] = args.patience
+    (folder / "config.json").write_text(json.dumps(config, indent=2))
+    if args.cool_below:
+        print(f"CPU at {cpu_temperature():.0f} C; waiting for {args.cool_below:.0f} C", flush=True)
+        if not wait_until_cool(args.cool_below):
+            parser.error("the CPU did not cool down; nothing was started")
     print(f"run {folder}  stage {config['stage']}  {config['ppo']['envs']} environments")
     train(folder, config, args.steps, resume=bool(args.resume))
 
