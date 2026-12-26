@@ -68,6 +68,8 @@ def build_xml(cfg, objects=()) -> str:
     for thing in objects:           # after the robot, whose indices stay the same
         _add_object(world, thing, physics["friction"])
     _add_actuators(root, cfg)
+    if cfg["variant"].get("flexible"):     # robots saved before this variant lack the key
+        _add_self_contacts(root, physics["friction"])
     ET.indent(root)
     return ET.tostring(root, encoding="unicode")
 
@@ -177,6 +179,18 @@ def _add_leg(torso, cfg, side):
          rgba=look["accent"])
     _add(foot_body, "geom", class_="visual", type="cylinder",
          fromto=(0, -0.012, 0, 0, 0.012, 0), size=(0.012,), rgba=look["frame"])
+
+
+def _add_self_contacts(root, friction):
+    """Parts that can reach each other once the legs fold. The thigh is stopped by its
+    joint range instead, as neighbouring bodies do not collide in MuJoCo."""
+    contact = _add(root, "contact")
+    for side in SIDES:
+        for a, b in (("torso", "shank"), ("torso", "foot"), ("head", "shank"), ("head", "foot"),
+                     ("thigh", "foot")):
+            first = a if a in ("torso", "head") else f"{side}_{a}"
+            _add(contact, "pair", geom1=first, geom2=f"{side}_{b}", condim=3,
+                 friction=(friction, friction, 0.005, 0.0001, 0.0001))
 
 
 def _add_actuators(root, cfg):

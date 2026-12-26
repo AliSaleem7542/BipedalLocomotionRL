@@ -4,6 +4,7 @@
 
 variant:
   hip_roll: false   # true adds one hip-roll joint per leg (6 -> 8 actuated joints)
+  flexible: false   # true lets the joints bend further, to get up from the floor (see flexible)
   planar: false     # true locks sideways motion, roll and yaw (debug aid only)
 
 torso:
@@ -26,6 +27,13 @@ joints:
   hip_pitch: {range: [-60, 60],  nominal: 15}
   knee:      {range: [0, 100],   nominal: 30}
   ankle:     {range: [-45, 45],  nominal: 15}   # = knee - hip_pitch keeps the foot flat
+
+# Ranges with variant.flexible. The hip is hinged at the bottom of the body, so the
+# thigh can only fold up to it. The lower legs then also collide with the body.
+flexible:
+  hip_pitch: [-90, 90]
+  knee: [0, 150]
+  ankle: [-75, 75]
 
 motor:
   kp: 3.0

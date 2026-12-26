@@ -12,6 +12,7 @@ weights. No term refers to a reference motion or to time-dependent joint angles.
     energy usage       energy, torque
     control quality    action_change, joint_limit
     falling            fall
+    getting up         rise, raise_body, standing
 """
 import math
 from dataclasses import dataclass
@@ -41,6 +42,9 @@ class StepState:
     fallen: bool
     direction_error: float = 0.0  # rad, signed angle to the target point; 0 without one
     reached: bool = False         # a target point was reached in this step
+    height_share: float = 1.0     # torso height / nominal
+    joint_speed: float = 0.0      # rad/s, root mean square
+    on_feet: bool = True          # nothing but the feet is on the floor
 
 
 def _closeness(error: float, tolerance: float) -> float:
@@ -50,7 +54,7 @@ def _closeness(error: float, tolerance: float) -> float:
 
 def reward_terms(s: StepState, tolerance: dict) -> dict[str, float]:
     wx, wy, wz = s.angular_velocity
-    gx, gy, _ = s.gravity_dir
+    gx, gy, gz = s.gravity_dir
     one_foot = bool(s.foot_contact[0]) != bool(s.foot_contact[1])
     change = s.action - s.previous_action
     return {
@@ -86,6 +90,14 @@ def reward_terms(s: StepState, tolerance: dict) -> dict[str, float]:
         # on one leg or tapping one foot. When and how to step is not specified.
         "single_support": float(one_foot and s.command > 0 and s.alternating
                                 and s.support_time < tolerance["support_time"]),
+        # Getting up: 1 with the body upright, 0 upside down; then how high it is.
+        "rise": (1 - gz) / 2,
+        "raise_body": float(np.clip(s.height_share, 0, 1)),
+        # The goal: upright, at full height, still, and only the feet on the floor.
+        "standing": (_closeness(math.hypot(gx, gy), tolerance["upright"])
+                     * _closeness(s.height_error, tolerance["height"])
+                     * _closeness(s.joint_speed, tolerance["still"])
+                     * float(s.on_feet and gz < 0)),
         "foot_slip": float(np.sum(s.foot_speed ** 2 * s.foot_contact)),
         "energy": s.mean_power,
         "torque": s.mean_square_torque,

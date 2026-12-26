@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 TEST_SEED = 10_000         # final reporting
+STOOD_SECONDS = 1.0        # standing at least this long at the end of the episode counts as up
 VALIDATION_SEED = 20_000   # periodic evaluation during training
 
 
@@ -84,7 +85,7 @@ def run_episodes(make_env, controller, episodes, first_seed=TEST_SEED, batch=10,
             obs, info = env.reset(seed=seed,
                                   options=options(seed - first_seed) if options else None)
             active.append([env, obs, {"seed": seed, "command": info["command"], "reward": 0.0,
-                                      "steps": 0, "distance": 0.0},
+                                      "steps": 0, "distance": 0.0, "lying": info["lying"]},
                            GaitRecorder(env) if gait else None])
         while active:
             actions = controller(np.stack([item[1] for item in active]), n)
@@ -99,7 +100,7 @@ def run_episodes(make_env, controller, episodes, first_seed=TEST_SEED, batch=10,
                     recorder.observe(env, info)
                 if terminated or truncated:
                     record |= {"survived": truncated, "fall_reason": info["fall_reason"],
-                               "pushes": info["pushes"], "reached": info["reached"], "seconds": record["steps"] * env.dt}
+                               "pushes": info["pushes"], "reached": info["reached"], "up_time": info["up_time"], "seconds": record["steps"] * env.dt}
                     record["speed"] = record["distance"] / record["seconds"]
                     if recorder and recorder.time:
                         record |= recorder.result()
@@ -117,7 +118,7 @@ def summarize(results) -> dict:
     # Every push is recovered except the last one before a fall.
     failed = sum(not r["survived"] and r["pushes"] > 0 for r in results)
     return {"episodes": len(results), "recovery": 1 - failed / pushes if pushes else float("nan"), "survival": mean("survived"), "seconds": mean("seconds"),
-            "reward": mean("reward"), "reached": float(np.mean([r.get("reached", 0) for r in results])), "speed": mean("speed"), "command": mean("command"),
+            "reward": mean("reward"), "reached": float(np.mean([r.get("reached", 0) for r in results])), "stood": float(np.mean([r.get("up_time", 0) >= STOOD_SECONDS for r in results])), "speed": mean("speed"), "command": mean("command"),
             "falls": dict(Counter(r["fall_reason"] for r in results if r["fall_reason"]))}
 
 

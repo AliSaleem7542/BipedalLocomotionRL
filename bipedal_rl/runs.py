@@ -34,9 +34,10 @@ def _git(*args):
     return result.stdout.strip()
 
 
-def create_run(folder: Path, stage: str, ppo: dict, seed: int, *, hip_roll=None, planar=None) -> dict:
+def create_run(folder: Path, stage: str, ppo: dict, seed: int, *, hip_roll=None, planar=None,
+               flexible=None) -> dict:
     """Make the folder and write its configuration. Never overwrites a run."""
-    robot = load_config(hip_roll=hip_roll, planar=planar)
+    robot = load_config(hip_roll=hip_roll, planar=planar, flexible=flexible)
     config = {
         "stage": stage, "seed": seed, "env": load_stage(stage), "robot": robot, "ppo": ppo,
         "git_commit": _git("rev-parse", "HEAD"),
@@ -54,7 +55,7 @@ def load_run(folder: Path) -> dict:
     """The saved configuration. Settings added to the project since then get their
     defaults, which leave older runs unchanged."""
     config = json.loads((folder / "config.json").read_text())
-    for key, file in (("env", "env.yaml"), ("ppo", "ppo.yaml")):
+    for key, file in (("env", "env.yaml"), ("ppo", "ppo.yaml"), ("robot", "robot.yaml")):
         config[key] = merge(yaml.safe_load((CONFIG_DIR / file).read_text()), config[key])
     return config
 

@@ -82,7 +82,7 @@ class RunCallback(BaseCallback):
         self.best = -np.inf
         if self.evaluations.path.exists():
             with self.evaluations.path.open(newline="") as f:
-                self.best = max((float(r.get(f"final_level_{self.config['env']['curriculum']['select_by']}") or r["reward"])
+                self.best = max((float(r.get("score") or r.get(f"final_level_{self.config['env']['curriculum']['select_by']}") or r["reward"])
                                  for r in csv.DictReader(f)), default=-np.inf)
         self.process = psutil.Process()
         self.process.cpu_percent()   # starts the measurement
@@ -202,6 +202,8 @@ class RunCallback(BaseCallback):
             self.level += sum(promoted)
         if self.curriculum["levels"]:
             self.training_env.env_method("set_level", self.curriculum["levels"][self.level])
+        elif self.curriculum["training"]:
+            self.training_env.env_method("set_level", self.curriculum["training"])
 
     def _judge_level(self, step):
         """Move to the next level once the current one is mastered without noise."""
@@ -237,6 +239,8 @@ class RunCallback(BaseCallback):
     def _push_validation(self, controller):
         """Recovered share per force (rows) and direction (columns)."""
         rule = self.ppo["push_validation"]
+        if not rule["forces"]:
+            return np.zeros((0, len(rule["directions"])))
         command = self.config["env"]["command"]["speed"][1] if rule["walking"] else 0.0
         ok = push_test(self.config, {"it": controller}, forces=rule["forces"], command=command,
                        directions=[DIRECTIONS.index(d) for d in rule["directions"]],
@@ -264,6 +268,10 @@ class RunCallback(BaseCallback):
                                self.ppo["eval_episodes"], VALIDATION_SEED, gait=walking)
         summary, gait = summarize(results), summarize_gait(results)
         score, final = summary["reward"], {}
+        if not self.config["env"]["end_on_fall"]:
+            # Getting up: how often it ends up standing decides, the reward only breaks ties.
+            score = 1000 * summary["stood"] + summary["reward"]
+            final = {"stood": summary["stood"], "score": score}
         if self.curriculum["levels"]:
             # The best checkpoint is the one that does best on the hardest level,
             # which needs every skill, not on the easy fixed task.
@@ -283,7 +291,8 @@ class RunCallback(BaseCallback):
                  f"per 10 s, {gait['alternation']:.0%} alternating" if gait else "")
               + (f"; hardest level: reward {final['final_level_reward']:.2f}, "
                  f"survival {final['final_level_survival']:.0%}, {final['final_level_reached']:.2f} points per episode"
-                 if final else ""), flush=True)
+                 if "final_level_reward" in final else "")
+              + (f"; standing at the end {final['stood']:.0%}" if "stood" in final else ""), flush=True)
 
         recovered, rule = self._push_validation(policy_controller(self.model)), self.ppo["push_validation"]
         row, text = {"steps": step}, []
@@ -292,13 +301,14 @@ class RunCallback(BaseCallback):
                 row |= {f"{name}/{direction}_{f:g}N": float(rates[i, d])
                         for i, f in enumerate(rule["forces"])}
                 text.append(f"{name} {direction} " + "/".join(f"{r:.0%}" for r in rates[:, d]))
-        self.push_log.write(row)
-        print(f"{step:>10,} steps  {'/'.join(f'{f:g}' for f in rule['forces'])} N pushes, no noise: "
-              + ", ".join(text), flush=True)
+        if rule["forces"]:
+            self.push_log.write(row)
+            print(f"{step:>10,} steps  {'/'.join(f'{f:g}' for f in rule['forces'])} N pushes, no noise: "
+                  + ", ".join(text), flush=True)
         if self.curriculum["levels"]:
             self._judge_level(step)
 
-        self._judge_progress(step, summary["survival"], float(recovered.mean()))
+        self._judge_progress(step, summary["survival"], float(recovered.mean()) if recovered.size else 0.0)
         rule = self.ppo["early_stopping"]
         if rule["patience"] and step - self.last_progress >= rule["patience"]:
             self.stop_reason = f"no validation progress for {step - self.last_progress:,} steps"

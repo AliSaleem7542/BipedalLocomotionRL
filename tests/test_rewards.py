@@ -31,7 +31,8 @@ def total(weights=WALK["weights"], **changes):
 
 def test_ideal_standing_values():
     t = terms()
-    ones = {"alive", "upright", "height", "forward_velocity", "capture_point"}
+    ones = {"alive", "upright", "height", "forward_velocity", "capture_point",
+            "rise", "raise_body", "standing"}
     assert {k for k, v in t.items() if v == 1.0} == ones
     assert all(v == 0.0 for k, v in t.items() if k not in ones)
 
@@ -97,10 +98,12 @@ def test_every_stage_weights_every_term_with_the_right_sign(stage):
     weights = load_stage(stage)["reward"]["weights"]
     assert set(weights) == set(terms())
     rewards = {"alive", "upright", "height", "forward_velocity", "single_support",
-               "capture_point", "progress", "speed_match", "facing", "reached"}
+               "capture_point", "progress", "speed_match", "facing", "reached",
+               "rise", "raise_body", "standing"}
     assert weights.pop("heading_drift") <= 0   # only used for walking
     for name, weight in weights.items():
-        assert weight >= 0 if name in rewards else weight < 0, name
+        assert (weight >= 0 if name in rewards else
+                weight <= 0 if stage == "get_up" else weight < 0), name
 
 
 def test_walking_pays_better_than_standing_still_when_told_to_walk():

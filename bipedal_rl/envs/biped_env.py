@@ -29,8 +29,10 @@ from .rewards import StepState, reward_terms, weighted_reward
 from .terminations import fall_reason
 
 
+# What counts as standing again after a fall:
+UP_TILT, UP_HEIGHT = math.radians(20), 0.85   # at most this lean, at least this share of the height
 MIN_SUPPORT_TIME = 0.06   # s on one foot before it counts as a phase, not contact flicker
-LEVEL_SETTINGS = {"command", "push", "reset_noise", "target"}   # what a curriculum level may change
+LEVEL_SETTINGS = {"command", "push", "reset_noise", "target", "start"}   # what a curriculum level may change
 
 
 class BipedEnv(gym.Env):
@@ -45,6 +47,8 @@ class BipedEnv(gym.Env):
         self.robot = robot = Biped(
             robot_config if robot_config is not None
             else load_config(hip_roll=hip_roll, planar=planar), objects)
+        if robot.cfg["variant"]["planar"] and self.cfg["start"]["fallen"]:
+            raise ValueError("the planar robot cannot start lying down")
         self.dt = robot.substeps * robot.model.opt.timestep
         self.max_steps = round(self.cfg["episode_seconds"] / self.dt)
 
@@ -97,6 +101,9 @@ class BipedEnv(gym.Env):
                     velocity=rng.uniform(-1, 1, 2) * noise["velocity"],
                     joint_vel=rng.uniform(-1, 1, n) * noise["joint_vel"])
 
+        if self.cfg["start"]["fallen"] and rng.random() < self.cfg["start"]["fallen"]:
+            self._lie_down()
+
         command = self.cfg["command"]
         speed = rng.uniform(*command["speed"])
         self.command = 0.0 if rng.random() < command["stand_probability"] else float(speed)
@@ -105,6 +112,7 @@ class BipedEnv(gym.Env):
             self.command = float(options["command"])
 
         self._steps = 0
+        self._up_time = 0.0         # s standing without interruption
         self._action = np.zeros(n)
         self._contact = self._foot_contact()
         self._support_time = 0.0
@@ -126,7 +134,7 @@ class BipedEnv(gym.Env):
                            else self._schedule_push())
         self._running = True
         self._obs = self._observe()
-        return self._obs.copy(), {"command": self.command}
+        return self._obs.copy(), {"command": self.command, "lying": self._lying_on()}
 
     def step(self, action):
         if not self._running:
@@ -144,6 +152,9 @@ class BipedEnv(gym.Env):
         self._steps += 1
 
         reason = fall_reason(self.robot)
+        self._up_time = self._up_time + self.dt if self._is_up(reason) else 0.0
+        if not self.cfg["end_on_fall"] and reason != "invalid_state":
+            reason = None
         terminated = reason is not None
         truncated = not terminated and self._steps >= self.max_steps
         self._running = not (terminated or truncated)
@@ -170,9 +181,39 @@ class BipedEnv(gym.Env):
             info["power"] = state.mean_power
             info["foot_contact"] = contact
         info["reached"] = self._reached
+        info["up_time"] = self._up_time
         parts = weighted_reward(terms, reward_cfg["weights"], self.dt)
         info["reward_terms"] = parts
         return self._obs.copy(), sum(parts.values()), terminated, truncated, info
+
+    # -- lying on the floor -------------------------------------------------
+    def _lie_down(self):
+        """Drop the robot in a random position, until it lies on the floor."""
+        robot, rng, start = self.robot, self.np_random, self.cfg["start"]
+        for _ in range(10):
+            robot.reset(rng.uniform(robot.joint_low, robot.joint_high))
+            turn = rng.normal(size=4)
+            robot.data.qpos[2:7] = start["drop_height"], *(turn / np.linalg.norm(turn))
+            robot.step(round(start["settle"] / robot.model.opt.timestep))
+            if fall_reason(robot) not in (None, "invalid_state"):
+                return
+        raise RuntimeError("the robot does not lie down")   # practically impossible
+
+    def _lying_on(self):
+        """back, front, left, right, head, or None if the robot is not down."""
+        if fall_reason(self.robot) is None:
+            return None
+        gx, gy, gz = self.robot.gravity_dir
+        if gz > max(abs(gx), abs(gy)):
+            return "head"
+        if abs(gx) >= abs(gy):
+            return "front" if gx > 0 else "back"
+        return "left" if gy > 0 else "right"
+
+    def _is_up(self, reason):
+        robot = self.robot
+        return (reason is None and robot.tilt < UP_TILT
+                and robot.torso_height > UP_HEIGHT * robot.nominal_height)
 
     # -- target points ------------------------------------------------------
     def go_to(self, point, speed):
@@ -272,6 +313,9 @@ class BipedEnv(gym.Env):
             previous_action=previous_action,
             joint_limit_excess=float(excess.sum()),
             fallen=fallen,
+            height_share=robot.torso_height / robot.nominal_height,
+            joint_speed=float(np.sqrt(np.mean(robot.joint_vel ** 2))),
+            on_feet=not robot.body_touches_floor(),
         )
 
     def _schedule_push(self):

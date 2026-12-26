@@ -1,0 +1,16 @@
+# S4: stand up after a fall. Needs the flexible robot (train.py --flexible): with the
+# usual joint ranges the feet cannot be brought under the body.
+# Every episode starts lying on the floor and lasts the full time. The reward looks only at
+# the body: upright, high, then standing still. How to get there is not specified.
+episode_seconds: 5.0
+end_on_fall: false
+start: {fallen: 1.0}
+action_scale: {hip_pitch: 1.9, knee: 2.1, ankle: 1.6}   # reaches the whole range of every joint
+reward:
+  weights: {rise: 1.0, raise_body: 2.0, standing: 4.0, action_change: -0.02, torque: -0.1, energy: -0.02,
+            alive: 0.0, upright: 0.0, height: 0.0, tilt_rate: 0.0, forward_velocity: 0.0,
+            lateral_velocity: 0.0, yaw_rate: 0.0, foot_slip: 0.0, joint_limit: 0.0}
+curriculum:
+  training:               # some attempts start half fallen, so that standing is seen from the beginning
+    start: {fallen: 0.6}
+    reset_noise: {joint_pos: 0.6, joint_vel: 1.0, tilt: 50.0, velocity: 0.1}

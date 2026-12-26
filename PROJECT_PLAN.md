@@ -1018,6 +1018,22 @@ It stopped falling by hardly moving. Trial 1 stays the policy in use.
 
 **Limits:** one seed.
 
+### 8.8 Getting up after a fall, set up before training
+
+**Can the body do it?** A search over motor commands (cross-entropy method, no learning, its movements are not used anywhere) found no way to get up with the usual joint ranges, from the back, front or side; nor with 2.5 times the motor torque (back and front tested). With joints that bend further it found one from all three, at the normal torque. So the range is the limit, not the strength. Not finding a way is strong evidence, not proof.
+
+**Flexible robot** (`variant.flexible`): hip -90 to 90 degrees (was +-60), knee 0 to 150 (was 0 to 100), ankle +-75 (was +-45). Same masses, motors and standing pose. The lower legs and feet now collide with the body, so the legs cannot pass through it. Trial 5 walks and steering trial 1 reaches points exactly as before in this body, so one robot can do everything.
+
+**Task** (`stages/get_up.yaml`): start lying in a random position (dropped, 1 s to settle), 5 s to get up. Reward per second: body upright (1), body high (2), standing upright, at full height, still and only on the feet (4); small costs for effort and jerky actions. No posture, order or timing is given. In training, 40% of the attempts start half fallen (up to 50 degrees), so that standing is seen from the beginning; every evaluation starts lying down.
+
+**Trial** `get_up_trial1_500k`: 500,000 steps, seed 0, a new network (30 inputs, as for walking), noise that persists. Without learning: 0 of 200 get up, with the standing pose held or with random actions.
+
+**Targets** (`get_up_test.py`, 300 unseen starts, best checkpoint; success = standing for the last second or longer):
+
+1. At least 80% stand up within 5 s; before training: about 0%.
+2. At least 60% from each of back, front, left and right.
+3. Handing over to the steering policy afterwards: at least 80% of those that stood up still stand 5 s later.
+
 ---
 
 ## 9. Milestones and tests

@@ -176,11 +176,12 @@ def main():
     new.add_argument("--init-checkpoint", default="best", help="best (default), latest or a step")
     new.add_argument("--start-level", type=int, help="curriculum level to start with (default 1)")
     new.add_argument("--settings", type=Path, help="YAML file with changes to configs/ppo.yaml")
+    new.add_argument("--flexible", action="store_true", help="joints that bend further, for getting up")
     new.add_argument("--planar", action="store_true", help="sideways motion locked")
     args = parser.parse_args()
 
     if args.resume:
-        if (args.stage or args.name or args.hip_roll or args.planar or args.seed or args.sde
+        if (args.stage or args.name or args.hip_roll or args.planar or args.flexible or args.seed or args.sde
                 or args.init_from or args.settings or args.start_level):
             parser.error("--resume keeps the run's own settings; it cannot be combined with new-run options")
         folder = args.resume
@@ -204,7 +205,8 @@ def main():
             init = {"checkpoint": str(checkpoint.relative_to(runs.ROOT)),
                     "sha256": runs.file_hash(checkpoint)}
         config = runs.create_run(folder, args.stage, ppo, args.seed,
-                                 hip_roll=args.hip_roll, planar=args.planar)
+                                 hip_roll=args.hip_roll, planar=args.planar,
+                                 flexible=args.flexible)
         if args.start_level:
             count = len(config["env"]["curriculum"]["levels"])
             if not 1 <= args.start_level <= count:

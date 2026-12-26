@@ -1,0 +1,5 @@
+# Changes to ppo.yaml for getting up (train.py --settings configs/ppo_get_up.yaml).
+learning_rate_final: 1.0e-4
+sde: {enabled: true}            # noise that persists moves the whole body, not just the joints
+push_validation: {forces: []}   # no pushes in this task
+eval_episodes: 100

@@ -15,6 +15,8 @@ from bipedal_rl.robot import Biped
 
 VARIANTS = {"6joint": {}, "8joint": {"hip_roll": True}, "planar": {"planar": True}}
 
+UPRIGHT_STAGES = [s for s in stage_names() if s != "get_up"]
+
 
 @pytest.fixture(params=VARIANTS, ids=list(VARIANTS))
 def variant(request):
@@ -52,6 +54,8 @@ def test_official_checkers(variant):
 
 @pytest.mark.parametrize("stage", stage_names())
 def test_long_random_run_stays_inside_the_spaces(stage, variant):
+    if stage == "get_up" and variant.get("planar"):
+        pytest.skip("the planar robot cannot start lying down")
     env = BipedEnv(stage, **variant)
     obs, _ = env.reset(seed=0)
     env.action_space.seed(0)
@@ -67,7 +71,7 @@ def test_long_random_run_stays_inside_the_spaces(stage, variant):
             falls += terminated
             obs, _ = env.reset()
     assert env.observation_space.contains(obs)
-    assert falls > 10
+    assert falls == 0 if stage == "get_up" else falls > 10   # there a fall is not the end
 
 
 def test_actions_outside_the_space_are_clipped():
@@ -130,7 +134,7 @@ def test_observation_ignores_position_and_heading():
 
 
 # -- reset -------------------------------------------------------------------
-@pytest.mark.parametrize("stage", stage_names())
+@pytest.mark.parametrize("stage", UPRIGHT_STAGES)
 def test_resets_are_varied_and_never_start_fallen(stage, variant):
     env = BipedEnv(stage, **variant)
     env.reset(seed=0)
