@@ -770,6 +770,25 @@ The run starts directly at level 4 (`--start-level 4`). Trial 4's policy would n
   At 0.20 m/s trial 5 walks a half circle. The criteria of Section 9 do not cover direction and so do not show this. The size and side of the turn change with every trial and speed. The robot has no sensor for its direction, so it cannot correct such a drift; the `heading_drift` reward only discourages it. A direction input would be the proper remedy, but would mean retraining from the balance stage.
 - **Limits:** one training seed, flat floor, and five trials whose settings were adjusted to this seed. That makes repetition with new seeds essential.
 
+### 7.20 M5: three-seed test of the frozen method, set up before training
+
+No code or setting changes from here. Three runs, one after the other, 1.5 million steps each, with the final reward and all four curriculum levels, starting at level 1 (levels already mastered at step 0 are skipped):
+
+| Run | Seed | Starts from the best checkpoint of | sha256 |
+|---|---|---|---|
+| `walk_seed0` | 0 | `exploration_1500k` | `dd66e9d74069` |
+| `walk_seed1` | 1 | `balance_sde_seed1` | `e58d6d54c5ff` |
+| `walk_seed2` | 2 | `balance_sde_seed2` | `2579d1af3866` |
+
+Command: `train --stage first_steps --name walk_seedN --seed N --steps 1500000 --init-from <run> --settings configs/ppo_walk.yaml --eval-every 100000 --cool-below 55`
+
+- **Why seed 0 again:** trial 5 is the end of five trials with changing rewards. It is not a result of this method and is not counted as one of the three.
+- **Reported for every seed, whatever the outcome:** the best checkpoint, chosen on validation episodes of level 4 only, and mean and spread over the three seeds. No seed is repeated, extended or replaced.
+- **Targets per seed:** those of 7.19 (0.10 m/s: ≥ 80% survival and alternation, speed within 30%, turn ≤ 20° in 10 s; ≥ 80% survival at 0.15 and 0.20 m/s; balance task ≥ 80%; 3 N pushes while walking ≥ 80%; 2 and 3 N backward pushes while standing ≥ 80%) and the walking criteria of Section 9.
+- **The method counts as repeatable** if all three seeds meet the walking criteria of Section 9.
+- **Also reported, without a target:** turn over 20 s at 0.10, 0.15 and 0.20 m/s, because trial 5 walked a half circle at 0.20 m/s.
+- **Known weak point:** the starting policies differ (balance task 96.5 / 81 / 70.5%), so the spread covers both training stages, not walking alone.
+
 ---
 
 ## 8. Interactive simulator
