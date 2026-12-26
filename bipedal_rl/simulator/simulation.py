@@ -2,8 +2,8 @@
 
 Every movement comes from BipedEnv: the chosen controller reads the observation
 and sets the motor targets 50 times per second, exactly as in training and
-evaluation. The page can only change the commanded speed, push the robot, move
-the ball, or choose another controller.
+evaluation. The page can only change the commanded speed, choose a point to walk
+to, push the robot, move the ball, or choose another controller.
 """
 import math
 from dataclasses import dataclass
@@ -20,6 +20,7 @@ MAX_PUSH = 4.0             # N, the strongest push used in training
 DIRECTIONS = {"forward": 0.0, "left": math.pi / 2, "backward": math.pi, "right": -math.pi / 2}
 BALL = "football"
 BALL_DISTANCE = (0.12, 3.0) # m from the robot within which the ball can be placed
+MAX_DISTANCE = 5.0         # m from the robot within which it can be sent somewhere
 FALLEN_SECONDS = 2.0       # a fallen robot lies there this long before a new start
 
 
@@ -27,6 +28,8 @@ FALLEN_SECONDS = 2.0       # a fallen robot lies there this long before a new st
 class Controller:
     act: Callable          # (observations, joints) -> actions, as in evaluate.py
     told_speed: bool = False   # is given the chosen speed; the others are told 0
+    steers: bool = False       # walks to a chosen point; stands while there is none
+    inputs: int | None = None  # how many of the observation's numbers it was built for
 
 
 class Simulation:
@@ -43,6 +46,8 @@ class Simulation:
         self.controllers = controllers
         self.selected = next(iter(controllers))
         self.command = 0.0     # what the user asked for
+        self.goal = None       # (x, y) the robot was sent to
+        self.chasing = False   # the ball is the goal, wherever it rolls
         self.seed = seed
         self.episode = 0       # changes at every start, so the page can tell them apart
         self.falls = 0
@@ -87,7 +92,25 @@ class Simulation:
         if not 0.0 <= speed <= MAX_COMMAND:     # also refuses nan
             raise ValueError(f"speed must be between 0 and {MAX_COMMAND} m/s")
         self.command = float(speed)
-        self.env.command = self._told()
+        self._instruct()
+
+    def go_to(self, x: float, y: float):
+        """Send a steering controller to a point of the floor. It stands on arrival."""
+        if not self.controllers[self.selected].steers:
+            raise ValueError("this controller cannot steer")
+        if not np.hypot(*(np.array([x, y], dtype=float) - self.robot.torso_pos[:2])) <= MAX_DISTANCE:
+            raise ValueError("too far away")
+        self.chasing = False
+        self.goal = (float(x), float(y))
+        self._instruct()
+
+    def chase(self, on: bool):
+        """Make the ball the goal of a steering controller, wherever it rolls."""
+        if on and not (self.objects and self.controllers[self.selected].steers):
+            raise ValueError("there is no ball, or this controller cannot steer")
+        self.chasing = bool(on)
+        self.goal = None
+        self._instruct()
 
     def push(self, direction: str, force: float):
         """Push the torso for 0.1 s, in a direction relative to where the robot faces."""
@@ -114,8 +137,13 @@ class Simulation:
             if self._down >= FALLEN_SECONDS or not np.isfinite(self.robot.data.qpos).all():
                 self.reset()
             return
-        action = self.controllers[self.selected].act(self._obs[None], self.robot.num_joints)[0]
+        if self.chasing:
+            self._instruct()
+        controller = self.controllers[self.selected]
+        action = controller.act(self._obs[None, :controller.inputs], self.robot.num_joints)[0]
         self._obs, _, fell, _, info = self.env.step(action)
+        if info["reached"] and not self.chasing:
+            self.goal = None                            # the environment told it to stand
         self.upright += self.dt
         if fell:
             self.falls += 1
@@ -124,11 +152,27 @@ class Simulation:
             if self.fall == "invalid_state":
                 self.reset()
 
-    def _told(self):
-        return self.command if self.controllers[self.selected].told_speed else 0.0
+    def _instruct(self):
+        """Pass the user's wishes on to the environment, which tells the policy."""
+        controller = self.controllers[self.selected]
+        if self.chasing:
+            # A point behind the ball: sent to the ball itself, it would stop beside it.
+            ball = self.robot.data.body(BALL).xpos[:2]
+            away = ball - self.robot.torso_pos[:2]
+            self.goal = tuple((ball + away / max(np.hypot(*away), 1e-6) * 0.3).tolist())
+        if controller.steers and self.goal and self.command > 0:
+            self.env.go_to(self.goal, self.command)
+        else:
+            self.env.target = None
+            self.env.command = self.command if controller.told_speed and not controller.steers else 0.0
 
     def _start(self):
-        self._obs, _ = self.env.reset(seed=self.seed, options={"command": self._told()})
+        controller = self.controllers[self.selected]
+        self.goal = None
+        self.chasing = self.chasing and self.objects and controller.steers
+        told = self.command if controller.told_speed and not controller.steers else 0.0
+        self._obs, _ = self.env.reset(seed=self.seed, options={"command": told, "target": None})
+        self._instruct()
         self.fall = None
         self._down = 0.0
         self.upright = 0.0
@@ -146,6 +190,9 @@ class Simulation:
             "poses": np.round(poses, 5).tolist(),
             "policy": self.selected,
             "command": self.env.command,
+            "wanted": self.command,
+            "goal": self.goal,
+            "chasing": self.chasing,
             "speed": round(float(forward), 4),
             "tilt": round(math.degrees(robot.tilt), 2),
             "contact": (robot.foot_forces() > self.env.cfg["contact_threshold"]).tolist(),

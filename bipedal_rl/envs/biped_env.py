@@ -112,7 +112,8 @@ class BipedEnv(gym.Env):
         self.target, self._single_target = None, "target" in options
         self._reached = 0           # target points so far
         if self._single_target:
-            self.target = np.array(options["target"], dtype=float)
+            point = options["target"]          # None: no target at all
+            self.target = None if point is None else np.array(point, dtype=float)
         elif self.cfg["observation"]["target"] and self.command > 0:
             self._new_target()
         self._deviation = self._direction_deviation()

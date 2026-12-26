@@ -89,9 +89,9 @@ input:disabled { opacity: 0.35; }
 [data-push=left] { grid-area: 2 / 1; }
 [data-push=right] { grid-area: 2 / 3; }
 [data-push=backward] { grid-area: 3 / 2; }
-.buttons { display: grid; grid-template-columns: 76px 92px 76px; gap: 6px; }
+.buttons { display: grid; grid-template-columns: 76px 92px 100px; gap: 6px; }
 .buttons button { padding: 7px 0; }
-#shapes { grid-column: 2 / -1; }
+.buttons button:disabled { opacity: 0.4; cursor: default; }
 .buttons [aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--beak); }
 #rates { grid-column: 1 / -1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--raised); border-radius: 8px; }
 #rates button { background: none; padding: 5px 0; font-size: 12.5px; }

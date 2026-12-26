@@ -32,26 +32,31 @@ def load_policies(settings: dict, runs_dir=runs.RUNS_DIR):
 
     controllers, about, config = {}, [], None
     for name, s in settings.items():
-        entry = {"id": name, "label": s["label"], "note": s["note"], "told_speed": s.get("told_speed", False)}
+        entry, inputs = {"id": name, "label": s["label"], "note": s["note"], "told_speed": s.get("told_speed", False),
+                 "steers": s.get("steers", False)}, None
         if "run" in s:
             folder = runs_dir / s["run"]
             run = runs.load_run(folder)
-            if config is None:
-                config = run
+            if config is None or run["env"]["observation"]["target"]:
+                config = run                # the one with every input that any policy needs
             # One simulated robot serves all policies, so all must have learned on it.
             for key in ("observation", "action_scale", "contact_threshold"):
-                if run["env"][key] != config["env"][key]:
+                # A policy without the target input ignores the last two numbers.
+                mine, common = ({k: v for k, v in c["env"][key].items() if k != "target"}
+                                if key == "observation" else c["env"][key] for c in (run, config))
+                if mine != common:
                     raise ValueError(f"{s['run']} was trained with a different {key}")
             if run["robot"] != config["robot"]:
                 raise ValueError(f"{s['run']} was trained on a different robot")
             path = runs.find_checkpoint(folder, s["checkpoint"])
             model = PPO.load(path, device="cpu")
             act = policy_controller(model)       # no exploration noise
+            inputs = model.observation_space.shape[0]
             entry |= {"file": f"{s['run']}/{path.name}", "hash": runs.file_hash(path),
                       "steps": model.num_timesteps}
         else:
             act = zero_controller
-        controllers[name] = Controller(act, entry["told_speed"])
+        controllers[name] = Controller(act, entry["told_speed"], entry["steers"], inputs)
         about.append(entry)
     if config is None:
         raise ValueError("at least one controller must be a trained run")
@@ -149,6 +154,10 @@ class Server:
             self.sim.push(message["direction"], message["force"])
         elif kind == "objects":
             self.sim.set_objects(message["on"])
+        elif kind == "go":
+            self.sim.go_to(message["x"], message["y"])
+        elif kind == "chase":
+            self.sim.chase(message["on"])
         elif kind == "ball":
             self.sim.place_ball(message["x"], message["y"])
         elif kind == "reset":
@@ -211,6 +220,6 @@ def build(settings: dict | None = None, runs_dir=runs.RUNS_DIR, seed=0) -> Serve
         settings = yaml.safe_load((CONFIG_DIR / "simulator.yaml").read_text())
     config, controllers, about = load_policies(settings["policies"], runs_dir)
     simulation = Simulation(config, controllers, seed, settings.get("objects", ()))
-    simulation.set_command(0.10)                    # something to watch at once
+    simulation.set_command(0.15)
     setup = {"model": simulation.model(), "policies": about, "rates": RATES}
     return Server(simulation, setup, load_history(settings["policies"], runs_dir))

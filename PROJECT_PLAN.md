@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13). The third walks nearly straight with 98% alternating steps up to 0.15 m/s, but lost part of the standing balance (Section 7.15). The fourth meets the walking criteria of Section 9 at 0.20 m/s, but still falls to backward pushes while standing (Section 7.17). The fifth meets every target set, including standing balance, but walks in a half circle at 0.20 m/s (Section 7.19). With the method frozen, all three new seeds learned to walk at 0.10 m/s, but only 1 of 3 meets the walking criteria at 0.20 m/s and none keeps the balance target (Section 7.21). 500k more steps on the hardest level did not change that (Section 7.23). M6: first version of the simulator complete, showing trial 5's policy (Section 8.1).
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13). The third walks nearly straight with 98% alternating steps up to 0.15 m/s, but lost part of the standing balance (Section 7.15). The fourth meets the walking criteria of Section 9 at 0.20 m/s, but still falls to backward pushes while standing (Section 7.17). The fifth meets every target set, including standing balance, but walks in a half circle at 0.20 m/s (Section 7.19). With the method frozen, all three new seeds learned to walk at 0.10 m/s, but only 1 of 3 meets the walking criteria at 0.20 m/s and none keeps the balance target (Section 7.21). 500k more steps on the hardest level did not change that (Section 7.23). M6: first version of the simulator complete, showing trial 5's policy (Section 8.1). A first steering trial lets the robot walk to a clicked point (Section 8.5).
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -953,6 +953,27 @@ It would also address the known weakness that the robot does not keep its direct
 2. Straight ahead for 20 s at 0.10 m/s: survival and alternation at least 80%, turn at most 20 degrees.
 
 Also reported: success by direction, 0.15 and 0.20 m/s, pushes, the balance task, and the starting policy on the same trials.
+
+### 8.5 First steering trial, results
+
+`steer_trial1_500k`: 507,904 steps in 20.4 min including evaluations, up to 60 °C, no pauses or throttling, at most 443 MiB. Best checkpoint: the last one. It passed level 1 at 426k and level 2 at 508k steps, so it **never trained on level 3** (points in all directions).
+
+| 200 unseen points, 0.5 to 1 m away | Reached without falling | Ahead (0-45 deg) | Side (45-135) | Behind (135-180) | Before this training |
+|---|---|---|---|---|---|
+| 0.10 m/s (**target 1: 80%**) | **77%, missed**; 22% fell | 100% | 72% | 64% | 4.5% |
+| 0.15 m/s | 93%; none fell | 98% | 89% | 96% | 3.5% |
+
+| Straight ahead for 20 s (100 episodes) | Survival | Speed | Alternation | Turn | Before: turn |
+|---|---|---|---|---|---|
+| 0.10 m/s (**target 2, met**) | 100% | 0.100 | 95% | 12 deg | 36 deg |
+| 0.20 m/s | 100% | 0.174 | 100% | 30 deg | 164 deg |
+
+- **It steers by itself.** It has the same body as before; only the direction input and the training are new. The half circle at 0.20 m/s is largely gone, because it now senses its direction.
+- **Right turns at 0.10 m/s are the weak point.** Asked to face 90 or 135 degrees to the right, it turned at 6 to 7 deg/s and fell in 5 of 6 trials each; to the left at 16 to 18 deg/s without a fall.
+- **Balance was kept:** balance task 89% (holding still 69.5%, trial 5 91%), pushes of 1/2/3 N while walking 100/100/90%.
+- **Limits:** one seed. Points nearer than 0.5 m were not trained: it can circle them.
+
+**In the simulator** the policy "Goes where you click" uses this checkpoint, at 0.15 m/s unless changed. The page passes on only the direction. 30 points in a row: 30 reached at each speed, falls 0 at 0.15 and 3 at 0.10 m/s. "Chase ball" aims 30 cm behind the ball: no falls in 2 min at each of 0.10, 0.15 and 0.20 m/s, and the ball travelled 12 to 20 m.
 
 ---
 

@@ -2,7 +2,15 @@
 # checkpoint: best, latest, untrained or a step number, as in evaluate.py.
 # told_speed: whether it is given the speed chosen on the page. The others are told 0.
 # history: runs whose evaluations are plotted, oldest first; metric: which column.
+# steers: goes to the point clicked on the page, and stands until there is one.
 policies:
+  steering:
+    label: Goes where you click
+    note: Learned to balance, to step, then to steer
+    run: steer_trial1_500k
+    checkpoint: best
+    told_speed: true
+    steers: true
   walking:
     label: Walking
     note: Learned to balance first, then to step

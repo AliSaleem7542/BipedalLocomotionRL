@@ -51,6 +51,7 @@ export class RobotScene {
     this.addRobot(model);
     this.addFootprints();
     this.addArrow();
+    this.addGoal();
     this.watchClicks();
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
@@ -163,8 +164,23 @@ export class RobotScene {
       const box = this.canvas.getBoundingClientRect(), hit = new THREE.Vector3();
       ray.setFromCamera(new THREE.Vector2((e.clientX - box.left) / box.width * 2 - 1,
         1 - (e.clientY - box.top) / box.height * 2), this.camera);
-      if (ray.ray.intersectPlane(floor, hit)) this.onFloorClick?.(hit.x / SCALE, -hit.z / SCALE);
+      if (ray.ray.intersectPlane(floor, hit)) this.onFloorClick?.(hit.x / SCALE, -hit.z / SCALE, e.shiftKey);
     });
+  }
+
+  addGoal() {
+    const ring = (inner, outer, opacity) => new THREE.Mesh(new THREE.RingGeometry(inner, outer, 64),
+      new THREE.MeshBasicMaterial({ color: 0xfa9e1f, transparent: true, opacity, depthWrite: false }));
+    this.goal = new THREE.Group();
+    this.goal.add(ring(0.094, 0.100, 0.9), ring(0, 0.012, 0.9), ring(0.012, 0.094, 0.10));  // 10 cm: counts as reached
+    this.goal.position.z = 0.001;
+    this.goal.visible = false;
+    this.world.add(this.goal);
+  }
+
+  showGoal(point) {
+    this.goal.visible = !!point;
+    if (point) this.goal.position.set(point[0], point[1], 0.001);
   }
 
   clearFootprints() {

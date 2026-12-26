@@ -110,6 +110,56 @@ def test_only_some_controllers_are_told_the_speed():
     assert sim.env.command == 0.05
 
 
+def steering(objects=()):
+    env = BipedEnv("steer")
+    seen = []
+    act = lambda obs, n: (seen.append(obs[0].copy()), np.zeros((1, n)))[1]
+    return Simulation({"env": env.cfg, "robot": env.robot.cfg},
+                      {"steer": Controller(act, True, True, 32), "old": Controller(act, True, False, 30)},
+                      objects=objects), seen
+
+
+def test_a_click_only_tells_the_policy_the_direction():
+    sim, seen = steering()
+    sim.set_command(0.1)
+    sim.step()
+    assert sim.env.command == 0 and seen[-1][30:].tolist() == [0, 1]    # waits for a click
+    sim.go_to(0.0, 1.0)
+    sim.step()
+    sim.step()
+    assert sim.env.command == 0.1 and seen[-1][30:] == pytest.approx([1, 0], abs=0.1)
+    assert abs(sim.robot.heading) < 0.1                                 # nothing else turned it
+    sim.go_to(*(sim.robot.torso_pos[:2] + [0.05, 0]))
+    sim.step()
+    assert sim.goal is None and sim.env.command == 0                    # arrived: stand
+    for point in ((99, 0), (float("nan"), 0)):
+        with pytest.raises(ValueError):
+            sim.go_to(*point)
+
+
+def test_policies_without_the_direction_input_never_get_a_target():
+    sim, seen = steering()
+    sim.set_command(0.1)
+    sim.select("old")
+    sim.step()
+    assert seen[-1].shape == (30,) and sim.env.target is None and sim.env.command == 0.1
+    with pytest.raises(ValueError):
+        sim.go_to(0.5, 0)
+
+
+def test_chasing_follows_the_ball():
+    sim, _ = steering(OBJECTS)
+    sim.set_command(0.1)
+    sim.chase(True)
+    for point in ((0.5, 0.5), (0.5, -0.5)):
+        sim.place_ball(*point)
+        sim.step()
+        assert np.degrees(sim.env.direction_error) == pytest.approx(np.degrees(np.arctan2(*point[::-1])), abs=6)
+        assert np.hypot(*sim.env.target) == pytest.approx(np.hypot(*point) + 0.3, abs=0.02)
+    sim.chase(False)
+    assert sim.goal is None and sim.env.command == 0
+
+
 def test_changing_the_controller_keeps_the_same_start():
     sim = hold()
     start = sim.robot.data.qpos.copy()
@@ -205,7 +255,7 @@ def test_setup_names_the_exact_checkpoint(server, runs_dir):
     {"type": "command", "speed": float("nan")}, {"type": "command", "speed": "fast"},
     {"type": "push", "direction": "up", "force": 1}, {"type": "push", "direction": "left", "force": 500},
     {"type": "push", "direction": "left"}, {"type": "rate", "value": 0}, {"type": "rate", "value": 100},
-    {"type": "ball", "x": 1}, {"type": "ball", "x": 0.5, "y": 0.5}])     # this server has no ball
+    {"type": "ball", "x": 1}, {"type": "go", "x": 0.5, "y": 0.5}, {"type": "chase", "on": True}, {"type": "ball", "x": 0.5, "y": 0.5}])     # this server has no ball
 def test_invalid_messages_are_refused(server, message):
     with pytest.raises((ValueError, KeyError, TypeError)):
         server.handle(message)

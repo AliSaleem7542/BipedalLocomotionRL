@@ -97,11 +97,15 @@ function showState() {
     $("speed").textContent = speed.toFixed(2).replace("-0.00", "0.00").replace("-", "−");
     $("tilt").textContent = `${f.tilt.toFixed(0)}°`;
   }
-  $("asked").textContent = policy.told_speed ? `asked for ${f.command.toFixed(2)}` : "asked to stand";
+  $("asked").textContent = f.command > 0 ? `asked for ${f.command.toFixed(2)}` : "asked to stand";
 
-  if (policy.told_speed && document.activeElement !== $("command")) $("command").value = f.command;
+  if (policy.told_speed && document.activeElement !== $("command")) $("command").value = f.wanted;
   showCommand();
-  $("hint").textContent = `${f.objects ? "Click the floor to put the ball there. " : ""}Drag to turn the view.`;
+  const ball = f.objects ? (policy.steers ? "Shift + click puts the ball there. " : "Click the floor to put the ball there. ") : "";
+  $("hint").textContent = `${policy.steers ? "Click the floor and the robot walks there. " : ""}${ball}Drag to turn the view.`;
+  $("chase").disabled = !(policy.steers && f.objects);
+  $("chase").setAttribute("aria-pressed", f.chasing);
+  scene.showGoal(f.chasing ? null : f.goal);
   $("objects").setAttribute("aria-pressed", f.objects);
   $("pause").textContent = f.paused ? "Resume" : "Pause";
   $("pause").setAttribute("aria-pressed", f.paused);
@@ -154,7 +158,12 @@ const shapes = () => {
   scene.showShapes(!scene.shapesShown);
   $("shapes").setAttribute("aria-pressed", scene.shapesShown);
 };
-scene.onFloorClick = (x, y) => latest?.objects && send({ type: "ball", x, y });
+const chase = () => send({ type: "chase", on: !latest?.chasing });
+const steers = () => policies.find((p) => p.id === latest?.policy)?.steers;
+scene.onFloorClick = (x, y, shift) => {
+  if (steers() && !shift) send({ type: "go", x, y });
+  else if (latest?.objects) send({ type: "ball", x, y });
+};
 const follow = () => {
   scene.follow = !scene.follow;
   $("follow").setAttribute("aria-pressed", scene.follow);
@@ -168,6 +177,7 @@ $("reset").onclick = reset;
 $("follow").onclick = follow;
 $("objects").onclick = objects;
 $("shapes").onclick = shapes;
+$("chase").onclick = chase;
 for (const b of document.querySelectorAll("[data-push]")) b.onclick = () => push(b.dataset.push);
 
 addEventListener("keydown", (event) => {
@@ -180,6 +190,7 @@ addEventListener("keydown", (event) => {
   else if (event.key === "f") follow();
   else if (event.key === "o") objects();
   else if (event.key === "p") shapes();
+  else if (event.key === "c") chase();
   else if (policies[event.key - 1]) send({ type: "policy", id: policies[event.key - 1].id });
 });
 
