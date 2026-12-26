@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13). The third walks nearly straight with 98% alternating steps up to 0.15 m/s, but lost part of the standing balance (Section 7.15). The fourth meets the walking criteria of Section 9 at 0.20 m/s, but still falls to backward pushes while standing (Section 7.17). The fifth meets every target set, including standing balance, but walks in a half circle at 0.20 m/s (Section 7.19). The method is now frozen; one seed so far.
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13). The third walks nearly straight with 98% alternating steps up to 0.15 m/s, but lost part of the standing balance (Section 7.15). The fourth meets the walking criteria of Section 9 at 0.20 m/s, but still falls to backward pushes while standing (Section 7.17). The fifth meets every target set, including standing balance, but walks in a half circle at 0.20 m/s (Section 7.19). With the method frozen, all three new seeds learned to walk at 0.10 m/s, but only 1 of 3 meets the walking criteria at 0.20 m/s and none keeps the balance target (Section 7.21).
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -788,6 +788,44 @@ Command: `train --stage first_steps --name walk_seedN --seed N --steps 1500000 -
 - **The method counts as repeatable** if all three seeds meet the walking criteria of Section 9.
 - **Also reported, without a target:** turn over 20 s at 0.10, 0.15 and 0.20 m/s, because trial 5 walked a half circle at 0.20 m/s.
 - **Known weak point:** the starting policies differ (balance task 96.5 / 81 / 70.5%), so the spread covers both training stages, not walking alone.
+
+### 7.21 M5: three-seed test of the frozen method, results
+
+All three runs completed 1,507,328 steps (38.5 / 36.7 / 40.1 min including evaluations), one after the other, at up to 57 °C, with no pauses or throttling and at most 453 MiB.
+
+**All three seeds learned to walk at 0.10 m/s from a policy that only balanced, but only seed 2 meets every walking criterion of Section 9. By the rule of 7.20 the method is not yet repeatable.**
+
+| Target (unseen episodes, no noise) | Seed 0 | Seed 1 | Seed 2 | Mean ± SD | Seeds that pass |
+|---|---|---|---|---|---|
+| 0.10 m/s: survival (200 episodes) ≥ 80% | 100% | 99.5% | 100% | 99.8% | 3 of 3 |
+| 0.10 m/s: speed, within 30% | 0.089 | 0.093 | 0.094 | 0.092 | 3 of 3 |
+| 0.10 m/s: alternation ≥ 80% | 89% | 100% | 91% | 93 ± 6% | 3 of 3 |
+| 0.10 m/s: turn in 10 s ≤ 20° | 5° | 4° | 3° | 4° | 3 of 3 |
+| 0.15 m/s: survival ≥ 80% | 100% | 82% | 100% | 94% | 3 of 3 |
+| 0.20 m/s: survival, 10 s (100 episodes) ≥ 80% | 100% | **20%** | 100% | 73 ± 46% | 2 of 3 |
+| Balance task (200 episodes) ≥ 80%; holding still 69.5% | **70.5%** | **64%** | **55.5%** | 63 ± 8% | **0 of 3** |
+| 3 N pushes while walking (40 trials) ≥ 80% | 80% | **42%** | **52%** | 58 ± 20% | 1 of 3 |
+| 2 / 3 N backward pushes while standing (16 each) ≥ 80% | 100 / 100% | 100 / 100% | 100 / **6%** | | 2 of 3 |
+
+| Walking criteria of Section 9 (100 episodes, 20 s at 0.20 m/s) | Seed 0 | Seed 1 | Seed 2 | Required |
+|---|---|---|---|---|
+| Survived 20 s | 100% | **10%** | 100% | ≥ 80% |
+| Speed (m/s) | 0.179 | 0.231 | 0.160 | within 30% |
+| Steps that alternate | 99.9% | 95% | 99.8% | repeatedly alternate |
+| Left/right stance difference | **27.7%** | 9.9% | 9.3% | < 25% |
+| All met | no, narrowly | no | **yes** | |
+
+| Average turn over 20 s (20 episodes per speed) | Seed 0 | Seed 1 | Seed 2 |
+|---|---|---|---|
+| 0.10 m/s | -9° | +9° | 0° |
+| 0.15 m/s | -35° | -32° | +64° |
+| 0.20 m/s | -45° | +11° (most fell) | +43° |
+
+- **Walking replaced balance.** On the same episodes the starting policies survive 94 / 82 / 76% of the balance task; after walking training it is 70.5 / 64 / 55.5%, on average no better than holding still. Trial 5's 91% was not reproduced.
+- **Little or no training on the hardest level.** Finding the first steps took most of the run: level 1 was passed at 958k, 1,384k and 1,065k steps. The chosen checkpoints had 336k, 0 and 0 steps on level 4, the only level with speeds above 0.15 m/s, pushes above 2 N and 25% standing episodes. Trial 5 had 500k steps on level 4, after 2 million steps in earlier trials. This probably explains much of the difference, but is not proven: seed 2 trained 230k steps on level 4 without improving on its earlier checkpoint.
+- **Gait:** 13–18% of the foot movement at 0.10 m/s is sliding (trial 5: 4%). Seed 0 shows short extra floor contacts and repeated steps.
+- **Direction** is better than in trial 5 at 0.20 m/s (-179°), but all seeds still drift at 0.15 m/s.
+- No seed was repeated, extended or replaced; earlier runs are unchanged (checked by hash).
 
 ---
 

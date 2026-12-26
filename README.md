@@ -3,7 +3,7 @@
 A small biped that learns to balance and walk with reinforcement learning (PPO) in MuJoCo.
 See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the design and roadmap.
 
-**Status:** M4. A policy trained for 1.3 M steps balances and takes recovery steps: the best of three training seeds survives 96.5% of test episodes with 1-4 N pushes, against 59% for holding still. The mean of the three seeds is 83% (96.5%, 81%, 70.5%), and only the best one recovers strong forward pushes. After five 500k-step walking trials (one seed), the robot survives all of 100 unseen 20 s walks at a commanded 0.20 m/s with 98% alternating steps, and 91% of balance episodes with 1-4 N pushes. It does not keep its direction: at 0.20 m/s it walks in a half circle.
+**Status:** M4. A policy trained for 1.3 M steps balances and takes recovery steps: the best of three training seeds survives 96.5% of test episodes with 1-4 N pushes, against 59% for holding still. The mean of the three seeds is 83% (96.5%, 81%, 70.5%), and only the best one recovers strong forward pushes. Walking, from three clean training seeds: all three walk at 0.10 m/s (99.8% survival, 93% alternating steps on average), but only one meets the criteria at 0.20 m/s, and their balance falls to 63%, no better than holding still. The best walker came from five 500k-step trials tuned on one seed: it survives all of 100 unseen 20 s walks at a commanded 0.20 m/s with 98% alternating steps, and 91% of balance episodes with 1-4 N pushes. It does not keep its direction: at 0.20 m/s it walks in a half circle.
 The robot stands because its motors hold a pose, not because it has learned to balance.
 
 ## Setup
