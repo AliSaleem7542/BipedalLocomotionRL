@@ -1,0 +1,209 @@
+"""M6: the page shows the real policy in the real environment, and cannot do more."""
+import asyncio
+import json
+
+import numpy as np
+import pytest
+from aiohttp import WSServerHandshakeError
+from aiohttp.test_utils import TestClient, TestServer
+
+from bipedal_rl import runs
+from bipedal_rl.envs import BipedEnv
+from bipedal_rl.evaluation.evaluate import policy_controller, zero_controller
+from bipedal_rl.simulator.server import WEB, Server, build
+from bipedal_rl.simulator.simulation import FALLEN_SECONDS, Controller, Simulation
+from bipedal_rl.training.train import load_ppo_config, train
+
+TINY = dict(steps_per_env=128, minibatch=128, epochs=1, eval_every=512, eval_episodes=2,
+            checkpoint_every=512, hidden_layers=[16, 16])
+SETTINGS = {"policies": {
+    "walking": {"label": "Walking", "note": "", "run": "tiny", "checkpoint": "latest",
+                "told_speed": True, "history": ["tiny"], "metric": "survival"},
+    "untrained": {"label": "Untrained", "note": "", "run": "tiny", "checkpoint": "untrained"},
+    "hold": {"label": "Holding still", "note": ""}}}
+
+
+@pytest.fixture(scope="module")
+def runs_dir(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("runs")
+    config = runs.create_run(folder / "tiny", "first_steps", load_ppo_config(**TINY), seed=0)
+    train(folder / "tiny", config, 512)
+    return folder
+
+
+@pytest.fixture
+def server(runs_dir):
+    return build(SETTINGS, runs_dir, seed=5)
+
+
+def hold(config="stand"):
+    env = BipedEnv(config)
+    return Simulation({"env": env.cfg, "robot": env.robot.cfg},
+                      {"hold": Controller(zero_controller), "walks": Controller(zero_controller, True)})
+
+
+def test_same_motion_as_offline_evaluation(server, runs_dir):
+    """Same seed, checkpoint and command: every joint position is identical."""
+    from stable_baselines3 import PPO
+
+    folder = runs_dir / "tiny"
+    config = runs.load_run(folder)
+    act = policy_controller(PPO.load(runs.find_checkpoint(folder, "latest"), device="cpu"))
+    env = runs.make_env(config)
+    obs, _ = env.reset(seed=5, options={"command": 0.1})
+
+    sim = server.sim
+    sim.command = 0.1
+    sim._start()
+    for _ in range(env.max_steps):
+        obs, _, fell, _, _ = env.step(act(obs[None], env.robot.num_joints)[0])
+        sim.step()
+        np.testing.assert_array_equal(sim.robot.data.qpos, env.robot.data.qpos)
+        if fell:
+            break
+    assert (sim.fall is not None) == fell
+
+
+def test_push_is_the_one_used_in_training():
+    sim, env = hold(), BipedEnv("stand")
+    env.reset(seed=0, options={"command": 0.0, "push": {"force": (2.0, 0.0), "time": 0.4}})
+    for i in range(60):
+        if i == 20:
+            sim.env.push((2.0, 0.0))
+        env.step(np.zeros(6))
+        sim.step()
+        np.testing.assert_array_equal(sim.robot.data.qpos, env.robot.data.qpos)
+    assert sim.env._pushes == 1
+
+
+def test_push_is_relative_to_where_the_robot_faces_and_ends():
+    sim = hold()
+    sim.robot.data.qpos[3:7] = np.cos(np.pi / 4), 0, 0, np.sin(np.pi / 4)   # facing +y
+    sim.robot.step(1)
+    sim.push("forward", 3.0)
+    sim.step()
+    assert np.allclose(sim.frame()["push"], [0, 3], atol=0.1)
+    for _ in range(5):
+        sim.step()
+    assert sim.frame()["push"] == [0, 0]
+
+
+def test_a_second_push_replaces_the_first():
+    sim = hold()
+    sim.push("forward", 1.0)
+    for _ in range(5):          # the first push would end at the next step
+        sim.step()
+    sim.push("left", 2.0)
+    sim.step()
+    assert np.allclose(sim.frame()["push"], [0, 2], atol=0.1)
+
+
+def test_only_some_controllers_are_told_the_speed():
+    sim = hold()
+    sim.set_command(0.15)
+    assert sim.env.command == 0.0
+    sim.select("walks")
+    assert sim.env.command == 0.15
+    sim.set_command(0.05)
+    assert sim.env.command == 0.05
+
+
+def test_changing_the_controller_keeps_the_same_start():
+    sim = hold()
+    start = sim.robot.data.qpos.copy()
+    sim.step()
+    sim.select("walks")
+    np.testing.assert_array_equal(sim.robot.data.qpos, start)
+    sim.reset()
+    assert not np.array_equal(sim.robot.data.qpos, start)
+
+
+def test_a_fall_is_counted_and_followed_by_a_new_start():
+    sim = hold()
+    sim.env.push((40.0, 0.0))
+    for _ in range(150):
+        sim.step()
+        if sim.fall:
+            break
+    assert sim.fall and sim.falls == 1
+    episode = sim.episode
+    sim.push("forward", 4.0)                        # ignored while it lies there
+    for _ in range(round(FALLEN_SECONDS / sim.dt) + 1):
+        sim.step()
+    assert sim.fall is None and sim.episode == episode + 1 and sim.falls == 1
+
+
+def test_shapes_match_the_simulated_model():
+    sim = hold()
+    model = sim.model()
+    assert len(model["bodies"]) == len(sim.frame()["poses"]) == 7
+    assert {s["type"] for s in model["shapes"]} <= {"ellipsoid", "cylinder", "sphere", "capsule", "box"}
+    assert all(0 <= s["body"] < 7 for s in model["shapes"])
+    assert model["torque_limits"] == [0.4] * 6
+    json.dumps(model, allow_nan=False)
+    json.dumps(sim.frame(), allow_nan=False)
+
+
+def test_setup_names_the_exact_checkpoint(server, runs_dir):
+    walking, untrained, holding = server.setup["policies"]
+    path = runs.find_checkpoint(runs_dir / "tiny", "latest")
+    assert walking["file"] == f"tiny/{path.name}" and walking["hash"] == runs.file_hash(path)
+    assert untrained["steps"] == 0 and "file" not in holding
+    assert server.history["walking"]["runs"][0]["steps"][0] == 0
+
+
+@pytest.mark.parametrize("message", [
+    {}, {"type": "teleport"}, {"type": "policy", "id": "other"}, {"type": "command", "speed": 5},
+    {"type": "command", "speed": float("nan")}, {"type": "command", "speed": "fast"},
+    {"type": "push", "direction": "up", "force": 1}, {"type": "push", "direction": "left", "force": 500},
+    {"type": "push", "direction": "left"}, {"type": "rate", "value": 0}, {"type": "rate", "value": 100}])
+def test_invalid_messages_are_refused(server, message):
+    with pytest.raises((ValueError, KeyError, TypeError)):
+        server.handle(message)
+
+
+def test_web_server(server):
+    async def scenario():
+        async with TestClient(TestServer(server.app())) as client:
+            await asyncio.sleep(0.1)
+            assert server.sim.robot.time == 0        # nobody is watching: no work
+
+            page = await client.get("/")
+            assert page.status == 200 and "<canvas" in await page.text()
+            assert len((await (await client.get("/api/setup")).json())["policies"]) == 3
+            assert (await client.get("/../server.py")).status == 404
+
+            with pytest.raises(WSServerHandshakeError):
+                await client.ws_connect("/ws", headers={"Origin": "http://example.com"})
+
+            async with client.ws_connect("/ws") as socket:
+                await socket.send_json({"type": "policy", "id": "hold"})
+                frames = []
+                while len(frames) < 100:
+                    frames.append(await socket.receive_json(timeout=2))
+                clock = asyncio.get_running_loop().time
+                started, first = clock(), frames[-1]["time"]
+                while clock() - started < 1.5:
+                    last = await socket.receive_json(timeout=2)
+                pace = (last["time"] - first) / (clock() - started)
+                assert 0.9 < pace < 1.1               # real time
+
+                await socket.send_json({"type": "pause", "on": True})
+                while not (last := await socket.receive_json(timeout=2))["paused"]:
+                    pass
+                stopped = server.sim.robot.time
+                await asyncio.sleep(0.2)
+                assert server.sim.robot.time == stopped
+
+                await socket.send_str("not json")
+                assert "error" in await socket.receive_json(timeout=2)
+
+    asyncio.run(scenario())
+
+
+def test_page_uses_only_local_files():
+    """It must work without an internet connection."""
+    for path in WEB.iterdir():
+        if path.suffix in {".html", ".js", ".css"}:
+            text = path.read_text().replace("http://www.w3.org/", "")
+            assert "http://" not in text and "https://" not in text, path.name

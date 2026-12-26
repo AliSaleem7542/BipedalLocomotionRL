@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biped simulator</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports": {"three": "./vendor/three/three.module.js"}}</script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<canvas id="scene" aria-label="3D view of the robot. Drag to turn the view, scroll to zoom."></canvas>
+
+<aside class="panel left" aria-label="Controller">
+  <h1>Who controls the robot</h1>
+  <div id="policies" role="radiogroup" aria-label="Controller"></div>
+  <p id="checkpoint"></p>
+  <section id="training">
+    <h2 id="training-title"></h2>
+    <div id="training-chart"></div>
+    <p id="training-note" class="quiet"></p>
+  </section>
+</aside>
+
+<aside class="panel right" aria-label="Live measurements">
+  <section>
+    <h2>Forward speed</h2>
+    <p class="reading"><output id="speed">0.00</output> m/s <span id="asked" class="quiet"></span></p>
+    <canvas id="speed-chart" class="chart" role="img" aria-label="Forward speed over the last 8 seconds"></canvas>
+  </section>
+  <section>
+    <h2>Feet on the floor</h2>
+    <canvas id="feet-chart" class="chart" role="img" aria-label="Which foot touched the floor over the last 4 seconds"></canvas>
+  </section>
+  <section>
+    <h2>Motor torque</h2>
+    <div id="torques"></div>
+  </section>
+  <dl>
+    <div><dt>Lean</dt><dd id="tilt">0°</dd></div>
+    <div><dt>Upright for</dt><dd id="upright">0:00</dd></div>
+    <div><dt>Falls</dt><dd id="falls">0</dd></div>
+  </dl>
+</aside>
+
+<p id="message" role="status" hidden></p>
+
+<div class="panel controls" aria-label="Controls">
+  <div class="group" id="speed-group">
+    <label for="command">Walking speed</label>
+    <input id="command" type="range" min="0" step="0.01">
+    <p class="value" id="command-value"></p>
+  </div>
+  <div class="group push">
+    <div class="pad" role="group" aria-label="Push the robot">
+      <span>Push</span>
+      <button data-push="forward" title="Push forward (arrow up)" aria-label="Push forward">↑</button>
+      <button data-push="left" title="Push left (arrow left)" aria-label="Push left">←</button>
+      <button data-push="right" title="Push right (arrow right)" aria-label="Push right">→</button>
+      <button data-push="backward" title="Push backward (arrow down)" aria-label="Push backward">↓</button>
+    </div>
+    <div>
+      <label for="force">Strength</label>
+      <input id="force" type="range" min="1" step="0.5" value="2">
+      <p class="value" id="force-value"></p>
+      <p class="quiet">↑ is where it faces</p>
+    </div>
+  </div>
+  <div class="group buttons">
+    <button id="pause" title="Space">Pause</button>
+    <button id="reset" title="R">New start</button>
+    <button id="follow" aria-pressed="true" title="F">Follow</button>
+    <div id="rates" role="radiogroup" aria-label="Playback speed"></div>
+  </div>
+</div>
+</body>
+</html>

@@ -23,10 +23,14 @@ train = [
     "tensorboard>=2.17",
     "psutil>=6.0",
 ]
+sim = ["aiohttp>=3.14,<4"]
 dev = ["pytest>=8.0"]
 
 [tool.setuptools.packages.find]
 include = ["bipedal_rl*"]
+
+[tool.setuptools.package-data]
+"bipedal_rl.simulator" = ["web/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

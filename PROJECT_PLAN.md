@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13). The third walks nearly straight with 98% alternating steps up to 0.15 m/s, but lost part of the standing balance (Section 7.15). The fourth meets the walking criteria of Section 9 at 0.20 m/s, but still falls to backward pushes while standing (Section 7.17). The fifth meets every target set, including standing balance, but walks in a half circle at 0.20 m/s (Section 7.19). With the method frozen, all three new seeds learned to walk at 0.10 m/s, but only 1 of 3 meets the walking criteria at 0.20 m/s and none keeps the balance target (Section 7.21). 500k more steps on the hardest level did not change that (Section 7.23).
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13). The third walks nearly straight with 98% alternating steps up to 0.15 m/s, but lost part of the standing balance (Section 7.15). The fourth meets the walking criteria of Section 9 at 0.20 m/s, but still falls to backward pushes while standing (Section 7.17). The fifth meets every target set, including standing balance, but walks in a half circle at 0.20 m/s (Section 7.19). With the method frozen, all three new seeds learned to walk at 0.10 m/s, but only 1 of 3 meets the walking criteria at 0.20 m/s and none keeps the balance target (Section 7.21). 500k more steps on the hardest level did not change that (Section 7.23). M6: first version of the simulator complete, showing trial 5's policy (Section 8.1).
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -895,6 +895,32 @@ Running MuJoCo in the browser through WebAssembly is possible, since [official b
 - Training panel: learning curves read from the real run logs
 
 **Evidence that the policy is in control:** the page shows the checkpoint name and its hash. Pushing the robot changes its actions, and selecting the untrained policy makes the same robot fail.
+
+### 8.1 M6: first version, results
+
+`python -m bipedal_rl.simulator`, then http://localhost:8000. Code in `bipedal_rl/simulator/`, offered checkpoints in `configs/simulator.yaml`. New package: `aiohttp` 3.14.5; Three.js 0.188.0 is a local copy. The server is reachable from this computer only.
+
+| M6 criterion | Measured | Result |
+|---|---|---|
+| Real time at 50 Hz | 1.002 simulated seconds per second | pass |
+| At least 30 FPS | 60 at 1920 x 1080 (integrated graphics, Battery profile, headless Chrome); longest frame 19 ms | pass |
+| Matches offline evaluation from the same seed | trial 5's policy, 10 test episodes of 500 steps: every joint position identical | pass |
+
+The server uses 18.5% of one core and 361 MiB, at 56 °C, and stops computing while no page is open.
+
+**Live use of the policies** (one simulated robot, not a replacement for the tests of Section 7):
+
+| Controller | 10 s asked for 0.10 m/s | Falls in 24 pushes of 2 N | of 3 N |
+|---|---|---|---|
+| Walking (trial 5) | 1.26 m | 0 | 7 |
+| Balancing (told to stand) | 0.00 m | 0 | 0 |
+| Untrained | 0.00 m | 0 | 6 |
+| Holding still | 0.00 m | 0 | 6 |
+
+- The walking policy did not fall while its speed changed every 4 s for 4 min, although the speed never changed within an episode in training, nor in 3 min at 0.20 m/s, where it walks in circles.
+- **Correction to the design above:** the untrained network does not fall by itself. Its actions are almost zero, so the motors hold the pose. The visible proof of learning is that it does not walk when asked, and falls to pushes the balancing policy survives.
+- **Changes from the design:** joint targets are not shown; footprints and a foot-contact strip are.
+- In the learning curve, the share of alternating steps counts as 0 below 5 steps per 10 s. Trial 1 otherwise shows 100% early on, from a single step.
 
 ---
 

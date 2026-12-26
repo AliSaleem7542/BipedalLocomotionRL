@@ -1,0 +1,29 @@
+# The controllers offered by the simulator (python -m bipedal_rl.simulator).
+# checkpoint: best, latest, untrained or a step number, as in evaluate.py.
+# told_speed: whether it is given the speed chosen on the page. The others are told 0.
+# history: runs whose evaluations are plotted, oldest first; metric: which column.
+policies:
+  walking:
+    label: Walking
+    note: Learned to balance first, then to step
+    run: walk_trial5_500k
+    checkpoint: best
+    told_speed: true
+    history: [walk_trial_500k, walk_trial2_500k, walk_trial3_500k, walk_trial4_500k, walk_trial5_500k]
+    metric: alternation
+  balancing:
+    label: Balancing
+    note: Learned to stay up when pushed
+    run: exploration_1500k
+    checkpoint: best
+    history: [redesign_exploration, exploration_1500k]
+    metric: survival
+  untrained:
+    label: Untrained
+    note: Before any learning. Asked to walk, it only stands
+    run: exploration_1500k
+    checkpoint: untrained
+    told_speed: true
+  hold:
+    label: Holding still
+    note: No network, motors keep one pose

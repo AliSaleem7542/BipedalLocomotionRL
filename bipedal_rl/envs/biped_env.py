@@ -70,6 +70,12 @@ class BipedEnv(gym.Env):
             raise KeyError(f"a level may only change {sorted(LEVEL_SETTINGS)}")
         self._next_cfg = merge(self._stage_cfg, changes)
 
+    def push(self, force):
+        """Push with a horizontal world force (x, y) from the next step on, for the
+        configured duration. Replaces a push still going on. Used by the simulator."""
+        self._fixed_push = {"force": tuple(force)}
+        self._next_push, self._push_end = self._steps, None
+
     # -- Gymnasium API ------------------------------------------------------
     def reset(self, *, seed=None, options=None):
         """Options: {"command": speed} fixes the commanded speed;

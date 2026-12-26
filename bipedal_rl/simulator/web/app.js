@@ -1,0 +1,176 @@
+// Connects the page to the simulation: shows its frames and sends the user's actions.
+import { RobotScene } from "./scene.js";
+import { buildTorques, drawFeet, drawSpeed, drawTraining, trim } from "./charts.js";
+
+const $ = (id) => document.getElementById(id);
+const DELAY = 0.05;            // s shown behind the newest frame, so that there is one to move towards
+const FALLS = { tilt: "It tipped over", height: "It sank down", body_contact: "Its body touched the floor" };
+
+const [setup, trained] = await Promise.all(
+  ["api/setup", "api/history"].map(async (url) => (await fetch(url)).json()));
+const { model, policies, rates } = setup;
+const scene = new RobotScene($("scene"), model);
+const showTorques = buildTorques($("torques"), model.joints, model.torque_limits);
+
+let socket, frames = [], history = [], playhead = 0, latest = null, dirty = false;
+const send = (message) => socket?.readyState === WebSocket.OPEN && socket.send(JSON.stringify(message));
+
+// -- frames from the simulation ----------------------------------------------
+function connect() {
+  socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.error) console.warn(message.error);
+    else receive(message);
+  };
+  socket.onclose = () => {
+    say("Not connected. Start the simulator again: python -m bipedal_rl.simulator");
+    setTimeout(connect, 1000);
+  };
+}
+
+function receive(frame) {
+  const before = latest;
+  latest = frame;
+  dirty = true;
+  if (!before || frame.episode !== before.episode || frame.time < before.time) {
+    frames = [];
+    history = [];
+    playhead = frame.time;
+    scene.clearFootprints();
+  }
+  if (frame.time !== frames.at(-1)?.time) {
+    const previous = frames.at(-1);
+    frames.push(frame);
+    if (frames.length > 60) frames.shift();
+    history.push({ time: frame.time, raw: frame.speed, command: frame.command, contact: frame.contact, speed: 0 });
+    const recent = history.slice(-25);             // 0.5 s: about one full stride
+    history.at(-1).speed = recent.reduce((sum, p) => sum + p.raw, 0) / recent.length;
+    trim(history);
+    frame.contact.forEach((down, side) => {
+      if (down && !previous?.contact[side] && !frame.fall) scene.addFootprint(side, frame.poses[scene.feet[side]]);
+    });
+  }
+  if (frame.push[0] || frame.push[1]) scene.showPush(frame.push);
+}
+
+let before = performance.now();
+function draw(now) {
+  const elapsed = Math.min((now - before) / 1000, 0.1);
+  before = now;
+  if (frames.length) {
+    const target = latest.paused ? latest.time : latest.time - DELAY * latest.rate;
+    if (!latest.paused) playhead += elapsed * latest.rate;
+    const error = target - playhead;               // follow the simulation's clock smoothly
+    playhead += Math.abs(error) > 0.25 ? error : error * 0.08;
+    let i = frames.length - 1;
+    while (i > 0 && frames[i - 1].time > playhead) i--;
+    const b = frames[i], a = frames[Math.max(i - 1, 0)];
+    const mix = b === a ? 1 : Math.min(Math.max((playhead - a.time) / (b.time - a.time), 0), 1);
+    scene.setPose(a.poses, b.poses, mix);
+  }
+  scene.render();
+  if (dirty) { dirty = false; showState(); }
+  requestAnimationFrame(draw);
+}
+
+// -- what the panels show ----------------------------------------------------
+function say(text) {
+  $("message").hidden = !text;
+  if (text && $("message").textContent !== text) $("message").textContent = text;
+}
+
+let shownPolicy = null, readingsAt = 0;
+function showState() {
+  const f = latest, policy = policies.find((p) => p.id === f.policy);
+  if (f.policy !== shownPolicy) { shownPolicy = f.policy; showPolicy(policy); }
+  say(f.fall ? `${FALLS[f.fall] ?? "It fell"}. New start in a moment.` : "");
+
+  drawSpeed($("speed-chart"), history);
+  drawFeet($("feet-chart"), history);
+  showTorques(f.torque);
+  $("falls").textContent = f.falls;
+  $("upright").textContent = `${Math.floor(f.upright / 60)}:${String(Math.floor(f.upright % 60)).padStart(2, "0")}`;
+  if (performance.now() - readingsAt > 200 || f.paused) {        // slow enough to read
+    readingsAt = performance.now();
+    const speed = history.at(-1)?.speed ?? 0;
+    $("speed").textContent = speed.toFixed(2).replace("-0.00", "0.00").replace("-", "−");
+    $("tilt").textContent = `${f.tilt.toFixed(0)}°`;
+  }
+  $("asked").textContent = policy.told_speed ? `asked for ${f.command.toFixed(2)}` : "asked to stand";
+
+  if (policy.told_speed && document.activeElement !== $("command")) $("command").value = f.command;
+  showCommand();
+  $("pause").textContent = f.paused ? "Resume" : "Pause";
+  $("pause").setAttribute("aria-pressed", f.paused);
+  for (const b of $("rates").children) b.setAttribute("aria-checked", Number(b.dataset.rate) === f.rate);
+}
+
+function showPolicy(policy) {
+  for (const b of $("policies").children) b.setAttribute("aria-checked", b.dataset.id === policy.id);
+  $("checkpoint").replaceChildren(...(policy.file
+    ? ["Running ", code(policy.file), " (", code(policy.hash), ")"]
+    : ["No network is running."]));
+  $("command").disabled = !policy.told_speed;
+  drawTraining($("training"), trained[policy.id], policy.steps);
+}
+
+function code(text) {
+  const element = document.createElement("code");
+  element.textContent = text;
+  return element;
+}
+
+function showCommand() {
+  const told = policies.find((p) => p.id === shownPolicy)?.told_speed, speed = Number($("command").value);
+  $("command-value").textContent = !told ? "Always asked to stand" : speed ? `${speed.toFixed(2)} m/s` : "Stand still";
+  $("force-value").textContent = `${Number($("force").value).toFixed(1)} N for 0.1 s`;
+}
+
+// -- the user's actions --------------------------------------------------------
+function choice(box, dataset, content, action) {
+  const button = document.createElement("button");
+  button.setAttribute("role", "radio");
+  Object.assign(button.dataset, dataset);
+  button.append(...content);
+  button.onclick = action;
+  box.append(button);
+}
+for (const p of policies) {
+  const name = document.createElement("b"), note = document.createElement("span");
+  name.textContent = p.label;
+  note.textContent = p.note;
+  choice($("policies"), { id: p.id }, [name, note], () => send({ type: "policy", id: p.id }));
+}
+for (const r of rates) choice($("rates"), { rate: r }, [`${r}×`], () => send({ type: "rate", value: r }));
+
+const push = (direction) => send({ type: "push", direction, force: Number($("force").value) });
+const pause = () => send({ type: "pause", on: !latest?.paused });
+const reset = () => send({ type: "reset" });
+const follow = () => {
+  scene.follow = !scene.follow;
+  $("follow").setAttribute("aria-pressed", scene.follow);
+};
+$("command").max = model.max_command;
+$("force").max = model.max_push;
+$("command").oninput = () => { send({ type: "command", speed: Number($("command").value) }); showCommand(); };
+$("force").oninput = showCommand;
+$("pause").onclick = pause;
+$("reset").onclick = reset;
+$("follow").onclick = follow;
+for (const b of document.querySelectorAll("[data-push]")) b.onclick = () => push(b.dataset.push);
+
+addEventListener("keydown", (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const slider = event.target.type === "range", button = event.target.tagName === "BUTTON";
+  const arrows = { ArrowUp: "forward", ArrowDown: "backward", ArrowLeft: "left", ArrowRight: "right" };
+  if (arrows[event.key] && !slider) { event.preventDefault(); push(arrows[event.key]); }
+  else if (event.key === " " && !button) { event.preventDefault(); pause(); }
+  else if (event.key === "r") reset();
+  else if (event.key === "f") follow();
+  else if (policies[event.key - 1]) send({ type: "policy", id: policies[event.key - 1].id });
+});
+
+connect();
+requestAnimationFrame(draw);
+window.simulator = { get latest() { return latest; }, scene };     // for tests and the console

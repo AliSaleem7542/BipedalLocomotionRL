@@ -1,0 +1,117 @@
+:root {
+  color-scheme: dark;
+  --floor: #0c1719;
+  --panel: rgb(23 41 45 / 0.92);
+  --raised: #264046;
+  --line: #35555c;
+  --text: #e9f1ef;
+  --quiet: #9ab0ae;
+  --beak: #fa9e1f;        /* the robot's own orange: what you control */
+  --left: #338ced;        /* left foot and leg, in prints, strips and bars */
+  --right: #e76624;       /* right foot and leg */
+  --gap: 16px;
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+body {
+  height: 100dvh; overflow: hidden; background: var(--floor); color: var(--text);
+  font: 14px/1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+.panel { position: fixed; background: var(--panel); border-radius: 14px; padding: 16px; }
+.left { left: var(--gap); top: var(--gap); width: 272px; }
+.right { right: var(--gap); top: var(--gap); width: 272px; display: grid; gap: 18px; }
+.left, .right { max-height: calc(100dvh - 160px); overflow-y: auto; scrollbar-width: thin; }
+
+h1 { font-size: 16px; font-weight: 650; margin-bottom: 12px; }
+h2 { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.quiet { color: var(--quiet); font-size: 12.5px; }
+
+button {
+  font: inherit; color: var(--text); background: var(--raised); border: 0; border-radius: 8px;
+  padding: 8px 12px; cursor: pointer;
+}
+button:hover { background: var(--line); }
+button:active { transform: translateY(1px); }
+:focus-visible { outline: 2px solid var(--beak); outline-offset: 2px; }
+
+#policies { display: grid; gap: 4px; }
+#policies button { text-align: left; background: none; padding: 8px 10px; display: grid; }
+#policies button:hover { background: var(--raised); }
+#policies button[aria-checked=true] { background: var(--beak); color: #1d1304; }
+#policies b { font-weight: 600; }
+#policies span { font-size: 12.5px; color: var(--quiet); }
+#policies [aria-checked=true] span { color: #47300a; }
+#checkpoint { margin: 12px 0 0; font-size: 12.5px; color: var(--quiet); overflow-wrap: anywhere; }
+#checkpoint code { font: 12px ui-monospace, monospace; color: var(--text); }
+
+#training { margin-top: 18px; }
+#training-chart { position: relative; }
+#training svg { display: block; width: 100%; overflow: visible; }
+#training text { font-size: 11px; fill: var(--quiet); }
+#training .end { fill: var(--text); font-weight: 600; }
+#training-note { margin-top: 6px; }
+#tip {
+  position: absolute; pointer-events: none; background: var(--raised); border-radius: 6px;
+  padding: 4px 8px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -130%);
+}
+
+.reading { font-size: 13px; }
+.reading output { font-size: 30px; font-weight: 600; line-height: 1.1; }
+.chart { display: block; width: 100%; height: 64px; }
+#speed-chart { margin-top: 8px; }
+#feet-chart { height: 46px; }
+#torques { display: grid; grid-template-columns: auto 1fr 46px; gap: 5px 10px; align-items: center; font-size: 12.5px; }
+#torques .track { position: relative; height: 8px; border-radius: 4px; background: var(--raised); overflow: hidden; }
+#torques .track::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--quiet); }
+#torques i { position: absolute; top: 0; bottom: 0; left: 50%; width: 50%; transform-origin: left; transform: scaleX(0); }
+#torques .value { text-align: right; color: var(--quiet); }
+dl { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; }
+dt { color: var(--quiet); font-size: 12.5px; }
+dd { margin: 0; font-size: 17px; font-weight: 600; }
+
+.controls {
+  left: 50%; bottom: var(--gap); transform: translateX(-50%); display: flex; gap: 32px;
+  align-items: center; padding: 14px 20px; width: max-content; max-width: calc(100vw - 2 * var(--gap));
+}
+.group label { display: block; font-size: 12.5px; color: var(--quiet); }
+.group .value { font-size: 13px; font-weight: 600; }
+input[type=range] { width: 168px; accent-color: var(--beak); display: block; margin: 5px 0; }
+input:disabled { opacity: 0.35; }
+.push { display: flex; gap: 16px; align-items: center; }
+.push input { width: 120px; }
+.pad { display: grid; grid-template: repeat(3, 28px) / repeat(3, 32px); gap: 2px; }
+.pad button { padding: 0; font-size: 16px; line-height: 1; }
+.pad button:active { background: var(--beak); color: #1d1304; }
+.pad span { grid-area: 2 / 2; place-self: center; font-size: 11.5px; color: var(--quiet); }
+[data-push=forward] { grid-area: 1 / 2; }
+[data-push=left] { grid-area: 2 / 1; }
+[data-push=right] { grid-area: 2 / 3; }
+[data-push=backward] { grid-area: 3 / 2; }
+.buttons { display: grid; grid-template-columns: 76px 92px 76px; gap: 6px; }
+.buttons button { padding: 7px 0; }
+.buttons [aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--beak); }
+#rates { grid-column: 1 / -1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--raised); border-radius: 8px; }
+#rates button { background: none; padding: 5px 0; font-size: 12.5px; }
+#rates button[aria-checked=true] { background: var(--line); font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--beak); }
+
+#message {
+  position: fixed; left: 50%; top: 24px; transform: translateX(-50%); background: var(--panel);
+  padding: 10px 16px; border-radius: 10px; font-weight: 600; max-width: min(420px, 90vw); text-align: center;
+}
+
+/* Low windows: the measurements that can be seen on the robot itself go first. */
+@media (max-height: 760px) and (min-width: 1001px) { .right dl { order: -1; } .left, .right { padding: 12px 14px; } .right { gap: 12px; } }
+
+/* Narrow windows and phones: the scene on top, everything else scrolls below it. */
+@media (max-width: 1000px) {
+  body { height: auto; overflow: auto; display: flex; flex-direction: column; }
+  #scene { position: sticky; top: 0; height: 52dvh; z-index: 1; background: var(--floor); }
+  .panel { position: static; width: auto; max-width: none; max-height: none; transform: none; margin: 12px; background: #17292d; }
+  .controls { flex-wrap: wrap; gap: 20px; }
+  .left, .right { order: 1; }
+  #training-chart { max-width: 320px; }
+  #message { z-index: 2; }
+}
+@media (prefers-reduced-motion: reduce) { button:active { transform: none; } }
