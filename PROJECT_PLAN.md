@@ -827,6 +827,22 @@ All three runs completed 1,507,328 steps (38.5 / 36.7 / 40.1 min including evalu
 - **Direction** is better than in trial 5 at 0.20 m/s (-179°), but all seeds still drift at 0.15 m/s.
 - No seed was repeated, extended or replaced; earlier runs are unchanged (checked by hash).
 
+### 7.22 M5: 500k more steps on level 4 for each seed, set up before training
+
+A separate experiment; the result of 7.21 stands. **Question:** did the three seeds fall short because they had little or no training on level 4?
+
+| Run | Seed | Starts from the best checkpoint of | sha256 | Steps already trained on level 4 |
+|---|---|---|---|---|
+| `walk_seed0_level4` | 0 | `walk_seed0` | `77d5ee1b98bd` | 336k |
+| `walk_seed1_level4` | 1 | `walk_seed1` | `766dc85cffa5` | 0 |
+| `walk_seed2_level4` | 2 | `walk_seed2` | `cf77f33c99c4` | 0 |
+
+- **Method:** exactly that of trial 5: 500,000 steps, `--start-level 4`, `configs/ppo_walk.yaml`, evaluation every 50k steps. The learning rate starts again at 3e-4 and falls to 1e-4. No change to code, reward or levels.
+- **Targets, tests and test episodes:** those of 7.20 and 7.21, so that before and after are compared on the same episodes. The method counts as repeatable if all three seeds meet the walking criteria of Section 9.
+- **Supports the explanation:** seeds 1 and 2 improve clearly on level-4 skills (survival at 0.20 m/s, 3 N pushes, balance task). **Speaks against it:** the balance task stays near 69.5%, the score of holding still.
+- **Limits:** there is no control group that trains 500k steps on another level, so a gain could also come from more training in general or from the restarted learning rate. The test episodes have been used once already, but not to choose anything.
+- Every seed is reported; none is repeated or extended.
+
 ---
 
 ## 8. Interactive simulator
