@@ -1098,6 +1098,30 @@ The starting policy without noise stands at the end of 58/37/30/25/15/12/12/5% o
 
 The search with 5 processes at once caused 21 short throttling events (counter 47 to 68); from now on at most 3.
 
+### 8.14 Third get-up trial, results: failed; getting up is stopped
+
+`get_up_trial3_500k`: 507,904 steps in 16.8 min including evaluations, up to 66 °C, no pauses, no new throttling, at most 417 MiB. It reached level 2 after 115,000 steps and stayed there (30 to 45% standing at each check).
+
+| `get_up_test.py`, best checkpoint | After training | Starting policy |
+|---|---|---|
+| **Lying anywhere, 300 starts (target 1: 80%)** | **0%** | 0% |
+| Level 1, at most 0.6 s before standing (100 starts each) | 49% | 56% |
+| Level 2, 0.9 s | 31% | 36% |
+| Level 3, 1.2 s | 24% | 24% |
+| Level 4, 1.5 s (sign of progress: 60%) | 18% | 20% |
+| Level 5, 1.9 s | 13% | 14% |
+| Level 6, 2.6 s | 8% | 9% |
+| Level 7, 30% lying | 4% | 4% |
+| Level 8, 70% lying | 1% | 1% |
+
+All targets and the sign of progress were missed. Training did not improve the starting policy on any level: the success there is what the balancing policy already could do. As decided beforehand, no further trial.
+
+**Where it fails.** Level 1 after training, by position at the start: 85% when not down yet, 40% on its back, 10% on its left side, 0% on its right side. The robot has no joint that moves a leg sideways, so from its side it can only get up with momentum. The search itself found a way from only 7 of 28 lying positions within its limits. So the task is possible but needs quick, precisely timed swings, and there are few of them to discover.
+
+**Not known:** whether much longer training, more seeds (each trial used one), larger noise on harder levels, or the 8-joint robot with sideways hips would succeed. Those are future work.
+
+**Kept:** the flexible robot, the stage, the test, the search and the tested hand-over in the simulator, which stays off.
+
 ---
 
 ## 9. Milestones and tests
