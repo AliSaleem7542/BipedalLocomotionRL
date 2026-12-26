@@ -27,3 +27,11 @@ policies:
   hold:
     label: Holding still
     note: No network, motors keep one pose
+
+# Loose things on the floor, simulated with the robot. The policies were trained without
+# them and cannot sense them. Metres and kilograms; pos is (forward, left) of the start.
+objects:
+  - {name: football, type: sphere, size: [0.035], mass: 0.015, pos: [0.30, 0.02]}
+  - {name: block_left, type: box, size: [0.02, 0.02, 0.02], mass: 0.005, pos: [1.10, 0.03]}
+  - {name: block_right, type: box, size: [0.02, 0.02, 0.02], mass: 0.005, pos: [1.10, -0.03]}
+  - {name: block_top, type: box, size: [0.02, 0.02, 0.02], mass: 0.005, pos: [1.10, 0.0], height: 0.04}

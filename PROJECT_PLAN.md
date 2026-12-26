@@ -922,6 +922,23 @@ The server uses 18.5% of one core and 361 MiB, at 56 °C, and stops computing wh
 - **Changes from the design:** joint targets are not shown; footprints and a foot-contact strip are.
 - In the learning curve, the share of alternating steps counts as 0 below 5 steps per 10 s. Trial 1 otherwise shows 100% early on, from a single step.
 
+### 8.2 M6: objects and a new look
+
+- **Objects** (`configs/simulator.yaml`): a football (7 cm, 15 g) and three light blocks, simulated by MuJoCo with the robot. The policy cannot sense them. Foot sensors and fall detection count the floor only. Trial 5's policy walked 20 times for 15 s at each of 0.10, 0.15 and 0.20 m/s with them in its path: no falls in 60, and the ball was kicked up to about 3 m. A click on the floor puts the ball there.
+- **"Objects" off** is exactly the training world: again identical to offline evaluation in 10 of 10 episodes.
+- **Look:** the robot is drawn by `web/robot_look.js`. This is decoration; the simulated shapes are unchanged and shown by "Physics view".
+
+### 8.3 Proposal: walk to a clicked point (needs training, not started)
+
+The present policy knows only a forward speed and cannot sense its direction, so no honest code can make it steer. The body is able to turn: existing walkers drift at up to about 10 deg/s, to either side.
+
+1. **New input:** the angle between where the robot faces and where it should go (sine and cosine), 30 to 32 observations. The page would compute it from the clicked point; the network must do all the turning.
+2. **Warm start** from trial 5: its network gets two inputs with zero weights, so it begins with exactly the same walk.
+3. **Reward:** for turning towards and holding the direction, in place of `heading_drift`. **Curriculum:** small angles first, then up to 180 degrees.
+4. **First trial:** 500,000 steps, one seed. **Targets:** reach within 10 cm at least 80% of random points 0.5 to 1 m away without falling, and at least 80% survival in the present walking test. Baseline: trial 5, which ignores the point.
+
+It would also address the known weakness that the robot does not keep its direction.
+
 ---
 
 ## 9. Milestones and tests

@@ -11,9 +11,9 @@ from .config import SIDES, joint_names, load_config
 
 
 class Biped:
-    def __init__(self, cfg=None):
+    def __init__(self, cfg=None, objects=()):
         self.cfg = cfg if cfg is not None else load_config()
-        self.model = mujoco.MjModel.from_xml_string(build_xml(self.cfg))
+        self.model = mujoco.MjModel.from_xml_string(build_xml(self.cfg, objects))
         self.data = mujoco.MjData(self.model)
         m = self.model
 
@@ -32,8 +32,9 @@ class Biped:
         self._feet = {m.geom(f"{s}_foot").id: i for i, s in enumerate(SIDES)}
         self._allowed_contacts = np.zeros(m.ngeom, dtype=bool)
         self._allowed_contacts[[self._floor, *self._feet]] = True
+        self._allowed_contacts[[m.geom(o["name"]).id for o in objects]] = True
         self._root_z = 1 if self.cfg["variant"]["planar"] else 2
-        self.total_mass = float(m.body_mass.sum())
+        self.total_mass = float(m.body_subtreemass[m.body("torso").id])
         self.substeps = round(self.cfg["physics"]["control_period"] / m.opt.timestep)
 
         self.reset()
@@ -196,7 +197,8 @@ class Biped:
             # the sum of its 4 edge forces (condim 3). This equals the result of
             # mj_contactForce without a Python call per contact.
             address = d.contact.efc_address
-            active = address >= 0   # a contact at exactly zero depth has no force
+            # A contact at exactly zero depth has no force. Loose objects do not count.
+            active = (address >= 0) & (d.contact.geom == self._floor).any(axis=1)
             edges = address[active, None] + np.arange(4)
             normal = d.efc_force[edges].sum(axis=1)
             geoms = d.contact.geom[active]
@@ -208,5 +210,6 @@ class Biped:
         """True if anything other than a foot is on the floor."""
         if not self.data.ncon:
             return False
-        # Every contact pairs the floor with one robot geom.
-        return not self._allowed_contacts[self.data.contact.geom].all()
+        geoms = self.data.contact.geom
+        geoms = geoms[(geoms == self._floor).any(axis=1)]   # not robot against object
+        return not self._allowed_contacts[geoms].all()

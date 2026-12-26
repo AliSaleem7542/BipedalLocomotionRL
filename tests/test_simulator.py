@@ -21,6 +21,8 @@ SETTINGS = {"policies": {
                 "told_speed": True, "history": ["tiny"], "metric": "survival"},
     "untrained": {"label": "Untrained", "note": "", "run": "tiny", "checkpoint": "untrained"},
     "hold": {"label": "Holding still", "note": ""}}}
+OBJECTS = [{"name": "football", "type": "sphere", "size": [0.035], "mass": 0.015, "pos": [0.3, 0.02]},
+           {"name": "block", "type": "box", "size": [0.02, 0.02, 0.02], "mass": 0.005, "pos": [1.1, 0.0]}]
 
 
 @pytest.fixture(scope="module")
@@ -36,10 +38,10 @@ def server(runs_dir):
     return build(SETTINGS, runs_dir, seed=5)
 
 
-def hold(config="stand"):
+def hold(config="stand", objects=()):
     env = BipedEnv(config)
     return Simulation({"env": env.cfg, "robot": env.robot.cfg},
-                      {"hold": Controller(zero_controller), "walks": Controller(zero_controller, True)})
+                      {"hold": Controller(zero_controller), "walks": Controller(zero_controller, True)}, objects=objects)
 
 
 def test_same_motion_as_offline_evaluation(server, runs_dir):
@@ -134,14 +136,60 @@ def test_a_fall_is_counted_and_followed_by_a_new_start():
 
 
 def test_shapes_match_the_simulated_model():
-    sim = hold()
+    sim = hold(objects=OBJECTS)
     model = sim.model()
-    assert len(model["bodies"]) == len(sim.frame()["poses"]) == 7
-    assert {s["type"] for s in model["shapes"]} <= {"ellipsoid", "cylinder", "sphere", "capsule", "box"}
-    assert all(0 <= s["body"] < 7 for s in model["shapes"])
+    assert model["bodies"][-2:] == ["football", "block"]
+    assert len(model["bodies"]) == len(sim.frame()["poses"]) == 9
+    robot = [s for s in model["shapes"] if s["body"] < 7]
+    assert len(robot) == 8                          # torso, head and three per leg
     assert model["torque_limits"] == [0.4] * 6
+    sim.set_objects(False)
+    assert len(sim.frame()["poses"]) == 7 and sim.model() == model
     json.dumps(model, allow_nan=False)
     json.dumps(sim.frame(), allow_nan=False)
+
+
+def test_objects_far_away_do_not_change_the_robot():
+    sim, env = hold(objects=OBJECTS), BipedEnv("stand")
+    env.reset(seed=0, options={"command": 0.0})
+    for _ in range(100):
+        sim.step()
+        env.step(np.zeros(6))
+    np.testing.assert_allclose(sim.robot.data.qpos[:13], env.robot.data.qpos, atol=1e-6)
+    np.testing.assert_allclose(sim.env._obs, env._obs, atol=1e-5)
+    assert sim.robot.total_mass == pytest.approx(env.robot.total_mass)
+
+
+def test_touching_an_object_is_not_touching_the_floor():
+    """Neither a fall nor a foot contact: the sensors are in the soles."""
+    robot = hold(objects=OBJECTS).robot
+    floor = robot.model.geom("floor").id
+    for joint, foot in (("block", "left_foot"), ("football", "left_shank")):
+        robot.reset(lift=0.3)
+        robot.data.joint(joint).qpos[:3] = robot.data.body(foot).xpos
+        robot.step(1)
+        geoms = robot.data.contact.geom
+        assert ((geoms != floor).all(axis=1)).any()     # it does touch the robot
+        assert not robot.body_touches_floor() and not robot.foot_forces().any()
+
+
+def test_the_ball_goes_where_it_is_put_but_never_into_the_robot():
+    sim = hold(objects=OBJECTS)
+    ball = lambda: sim.robot.data.body("football").xpos[:2]
+    sim.place_ball(0.5, -0.4)
+    assert np.allclose(ball(), [0.5, -0.4])
+    for _ in range(50):
+        sim.step()
+    assert np.allclose(ball(), [0.5, -0.4], atol=0.01) and sim.fall is None
+    for point in (sim.robot.torso_pos[:2], (0.01, 0.0)):
+        sim.place_ball(*point)
+        assert np.hypot(*(ball() - sim.robot.torso_pos[:2])) == pytest.approx(0.12)
+    for point in ((50, 0), (float("nan"), 0)):
+        with pytest.raises(ValueError):
+            sim.place_ball(*point)
+    sim.set_objects(False)
+    with pytest.raises(ValueError):
+        sim.place_ball(0.5, 0)
 
 
 def test_setup_names_the_exact_checkpoint(server, runs_dir):
@@ -156,7 +204,8 @@ def test_setup_names_the_exact_checkpoint(server, runs_dir):
     {}, {"type": "teleport"}, {"type": "policy", "id": "other"}, {"type": "command", "speed": 5},
     {"type": "command", "speed": float("nan")}, {"type": "command", "speed": "fast"},
     {"type": "push", "direction": "up", "force": 1}, {"type": "push", "direction": "left", "force": 500},
-    {"type": "push", "direction": "left"}, {"type": "rate", "value": 0}, {"type": "rate", "value": 100}])
+    {"type": "push", "direction": "left"}, {"type": "rate", "value": 0}, {"type": "rate", "value": 100},
+    {"type": "ball", "x": 1}, {"type": "ball", "x": 0.5, "y": 0.5}])     # this server has no ball
 def test_invalid_messages_are_refused(server, message):
     with pytest.raises((ValueError, KeyError, TypeError)):
         server.handle(message)

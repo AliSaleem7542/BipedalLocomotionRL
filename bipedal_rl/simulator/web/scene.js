@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { RoomEnvironment } from "./vendor/three/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "./vendor/three/RoundedBoxGeometry.js";
+import { dressRobot, footballTexture } from "./robot_look.js";
 
 const FLOOR = 0x0c1719, LEFT = 0x338ced, RIGHT = 0xe76624;
 const SCALE = 10;              // the robot is 25 cm tall; larger units suit shadows better
@@ -50,6 +51,7 @@ export class RobotScene {
     this.addRobot(model);
     this.addFootprints();
     this.addArrow();
+    this.watchClicks();
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
   }
@@ -95,13 +97,18 @@ export class RobotScene {
   addRobot(model) {
     this.bodies = model.bodies.map(() => new THREE.Group());
     this.world.add(...this.bodies);
+    const byName = Object.fromEntries(model.bodies.map((name, i) => [name, this.bodies[i]]));
+    this.look = dressRobot(byName);
+    this.shapes = [];
+    this.shapesShown = false;
+    const outline = new THREE.MeshBasicMaterial({ color: 0x7fe3dc, wireframe: true, transparent: true, opacity: 0.35 });
     for (const s of model.shapes) {
-      const mesh = new THREE.Mesh(geometry(s), new THREE.MeshStandardMaterial({
-        color: new THREE.Color().setRGB(...s.color, THREE.SRGBColorSpace), roughness: 0.45 }));
-      if (s.type === "ellipsoid") mesh.scale.set(...s.size);
+      const name = model.bodies[s.body], loose = !/^(torso|left_|right_)/.test(name);
+      const mesh = new THREE.Mesh(geometry(s), loose ? objectMaterial(s, name) : outline);
       mesh.position.set(...s.pos);
       mesh.quaternion.set(s.quat[1], s.quat[2], s.quat[3], s.quat[0]);
-      mesh.castShadow = mesh.receiveShadow = true;
+      if (loose) mesh.castShadow = mesh.receiveShadow = true;
+      else { mesh.visible = false; this.shapes.push(mesh); }
       this.bodies[s.body].add(mesh);
     }
     this.torso = this.bodies[model.bodies.indexOf("torso")];
@@ -133,6 +140,31 @@ export class RobotScene {
     this.arrow.visible = false;
     this.world.add(this.arrow);
     this.arrowUntil = 0;
+  }
+
+  // The simple shapes that carry the mass and touch things, over a faded robot.
+  showShapes(on) {
+    this.shapesShown = on;
+    for (const mesh of this.shapes) mesh.visible = on;
+    for (const material of this.look) {
+      material.transparent = on;
+      material.opacity = on ? 0.25 : 1;
+      material.needsUpdate = true;
+    }
+  }
+
+  // A click that is not a drag reports the point of the floor under it, in metres.
+  watchClicks() {
+    let start = null;
+    const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    this.canvas.addEventListener("pointerdown", (e) => { start = [e.clientX, e.clientY]; });
+    this.canvas.addEventListener("pointerup", (e) => {
+      if (!start || Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 5) return;
+      const box = this.canvas.getBoundingClientRect(), hit = new THREE.Vector3();
+      ray.setFromCamera(new THREE.Vector2((e.clientX - box.left) / box.width * 2 - 1,
+        1 - (e.clientY - box.top) / box.height * 2), this.camera);
+      if (ray.ray.intersectPlane(floor, hit)) this.onFloorClick?.(hit.x / SCALE, -hit.z / SCALE);
+    });
   }
 
   clearFootprints() {
@@ -173,6 +205,8 @@ export class RobotScene {
     const q = new THREE.Quaternion();
     this.bodies.forEach((body, n) => {
       const p = a[n], r = b[n];
+      body.visible = !!(p && r);       // the objects may have been taken away
+      if (!body.visible) return;
       body.position.set(p[0], p[1], p[2]).lerp(q0.set(r[0], r[1], r[2]), mix);
       body.quaternion.set(p[4], p[5], p[6], p[3]).slerp(q.set(r[4], r[5], r[6], r[3]), mix);
     });
@@ -211,11 +245,18 @@ export class RobotScene {
 
 const q0 = new THREE.Vector3();
 
+const BLOCKS = [0x00a888, 0x9887ef, 0xe24d8b];
+let blocks = 0;
+function objectMaterial(shape, name) {
+  return new THREE.MeshStandardMaterial(shape.type === "sphere"
+    ? { map: footballTexture(), roughness: 0.4 }
+    : { color: BLOCKS[blocks++ % BLOCKS.length], roughness: 0.55 });
+}
+
 function geometry({ type, size }) {
   const [a, b, c] = size;
   switch (type) {
     case "sphere": return new THREE.SphereGeometry(a, 32, 20);
-    case "ellipsoid": return new THREE.SphereGeometry(1, 48, 32);
     case "box": return new RoundedBoxGeometry(2 * a, 2 * b, 2 * c, 3, Math.min(a, b, c) * 0.4);
     case "capsule": return new THREE.CapsuleGeometry(a, 2 * b, 10, 24).rotateX(Math.PI / 2);
     case "cylinder": return new THREE.CylinderGeometry(a, a, 2 * b, 32).rotateX(Math.PI / 2);

@@ -147,6 +147,10 @@ class Server:
             self.sim.set_command(message["speed"])
         elif kind == "push":
             self.sim.push(message["direction"], message["force"])
+        elif kind == "objects":
+            self.sim.set_objects(message["on"])
+        elif kind == "ball":
+            self.sim.place_ball(message["x"], message["y"])
         elif kind == "reset":
             self.sim.reset()
         elif kind == "pause":
@@ -206,7 +210,7 @@ def build(settings: dict | None = None, runs_dir=runs.RUNS_DIR, seed=0) -> Serve
     if settings is None:
         settings = yaml.safe_load((CONFIG_DIR / "simulator.yaml").read_text())
     config, controllers, about = load_policies(settings["policies"], runs_dir)
-    simulation = Simulation(config, controllers, seed)
+    simulation = Simulation(config, controllers, seed, settings.get("objects", ()))
     simulation.set_command(0.10)                    # something to watch at once
     setup = {"model": simulation.model(), "policies": about, "rates": RATES}
     return Server(simulation, setup, load_history(settings["policies"], runs_dir))

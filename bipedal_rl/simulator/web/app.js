@@ -101,6 +101,8 @@ function showState() {
 
   if (policy.told_speed && document.activeElement !== $("command")) $("command").value = f.command;
   showCommand();
+  $("hint").textContent = `${f.objects ? "Click the floor to put the ball there. " : ""}Drag to turn the view.`;
+  $("objects").setAttribute("aria-pressed", f.objects);
   $("pause").textContent = f.paused ? "Resume" : "Pause";
   $("pause").setAttribute("aria-pressed", f.paused);
   for (const b of $("rates").children) b.setAttribute("aria-checked", Number(b.dataset.rate) === f.rate);
@@ -147,6 +149,12 @@ for (const r of rates) choice($("rates"), { rate: r }, [`${r}×`], () => send({ 
 const push = (direction) => send({ type: "push", direction, force: Number($("force").value) });
 const pause = () => send({ type: "pause", on: !latest?.paused });
 const reset = () => send({ type: "reset" });
+const objects = () => send({ type: "objects", on: !latest?.objects });
+const shapes = () => {
+  scene.showShapes(!scene.shapesShown);
+  $("shapes").setAttribute("aria-pressed", scene.shapesShown);
+};
+scene.onFloorClick = (x, y) => latest?.objects && send({ type: "ball", x, y });
 const follow = () => {
   scene.follow = !scene.follow;
   $("follow").setAttribute("aria-pressed", scene.follow);
@@ -158,6 +166,8 @@ $("force").oninput = showCommand;
 $("pause").onclick = pause;
 $("reset").onclick = reset;
 $("follow").onclick = follow;
+$("objects").onclick = objects;
+$("shapes").onclick = shapes;
 for (const b of document.querySelectorAll("[data-push]")) b.onclick = () => push(b.dataset.push);
 
 addEventListener("keydown", (event) => {
@@ -168,6 +178,8 @@ addEventListener("keydown", (event) => {
   else if (event.key === " " && !button) { event.preventDefault(); pause(); }
   else if (event.key === "r") reset();
   else if (event.key === "f") follow();
+  else if (event.key === "o") objects();
+  else if (event.key === "p") shapes();
   else if (policies[event.key - 1]) send({ type: "policy", id: policies[event.key - 1].id });
 });
 

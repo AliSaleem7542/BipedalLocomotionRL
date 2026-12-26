@@ -30,7 +30,9 @@ def nominal_hip_height(cfg) -> float:
             + cfg["foot"]["ankle_height"])
 
 
-def build_xml(cfg) -> str:
+def build_xml(cfg, objects=()) -> str:
+    """`objects` are loose things on the floor, for the simulator only. Each has a
+    name, type (sphere or box), size (radius or half lengths), mass and pos (x, y)."""
     physics = cfg["physics"]
     root = ET.Element("mujoco", model="biped")
     _add(root, "compiler", angle="degree", autolimits="true")
@@ -63,6 +65,8 @@ def build_xml(cfg) -> str:
          contype=1, conaffinity=0, condim=3, friction=(physics["friction"], 0.005, 0.0001))
 
     _add_torso(world, cfg)
+    for thing in objects:           # after the robot, whose indices stay the same
+        _add_object(world, thing, physics["friction"])
     _add_actuators(root, cfg)
     ET.indent(root)
     return ET.tostring(root, encoding="unicode")
@@ -115,6 +119,17 @@ def _add_torso(world, cfg):
 
     for side in SIDES:
         _add_leg(torso, cfg, side)
+
+
+def _add_object(world, thing, friction):
+    size = thing["size"]
+    height = thing.get("height", 0.0) + size[-1]      # its lowest point at `height`
+    body = _add(world, "body", name=thing["name"], pos=(*thing["pos"], height))
+    _add(body, "freejoint", name=thing["name"])
+    # Touches the floor, the robot and other objects. condim 6 adds rolling
+    # resistance, without which a ball would never stop.
+    _add(body, "geom", name=thing["name"], type=thing["type"], size=size, mass=thing["mass"],
+         group=1, contype=1, conaffinity=1, condim=6, friction=(friction, 0.002, 0.0004))
 
 
 def _add_leg(torso, cfg, side):

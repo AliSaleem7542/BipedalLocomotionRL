@@ -2,8 +2,8 @@
 
 Every movement comes from BipedEnv: the chosen controller reads the observation
 and sets the motor targets 50 times per second, exactly as in training and
-evaluation. The page can only change the commanded speed, push the robot, or
-choose another controller.
+evaluation. The page can only change the commanded speed, push the robot, move
+the ball, or choose another controller.
 """
 import math
 from dataclasses import dataclass
@@ -18,6 +18,8 @@ from ..envs.config import merge
 MAX_COMMAND = 0.20         # m/s, the highest speed used in training
 MAX_PUSH = 4.0             # N, the strongest push used in training
 DIRECTIONS = {"forward": 0.0, "left": math.pi / 2, "backward": math.pi, "right": -math.pi / 2}
+BALL = "football"
+BALL_DISTANCE = (0.12, 3.0) # m from the robot within which the ball can be placed
 FALLEN_SECONDS = 2.0       # a fallen robot lies there this long before a new start
 
 
@@ -28,12 +30,15 @@ class Controller:
 
 
 class Simulation:
-    def __init__(self, config: dict, controllers: dict[str, Controller], seed=0):
+    def __init__(self, config: dict, controllers: dict[str, Controller], seed=0, objects=()):
         """`config` is a run's configuration (runs.load_run). Its random pushes are
-        switched off and its episodes do not end until the robot falls."""
+        switched off and its episodes do not end until the robot falls. `objects`
+        are loose things on the floor; without them it is exactly the training world."""
         settings = merge(config["env"], {"push": {"force": [0.0, 0.0]}, "episode_seconds": 1e9})
-        self.env = BipedEnv(config=settings, robot_config=config["robot"])
-        self.robot = self.env.robot
+        self._envs = {with_objects: BipedEnv(config=settings, robot_config=config["robot"], objects=things)
+                      for with_objects, things in ((False, ()), (True, objects))}
+        self.has_objects = bool(objects)
+        self._use(self.has_objects)
         self.dt = self.env.dt
         self.controllers = controllers
         self.selected = next(iter(controllers))
@@ -51,6 +56,32 @@ class Simulation:
         self.selected = name
         self.falls = 0
         self._start()
+
+    def set_objects(self, on: bool):
+        """Put the loose things on the floor or take them away; begins again."""
+        self._use(bool(on) and self.has_objects)
+        self._start()
+
+    def place_ball(self, x: float, y: float):
+        """Drop the ball from just above the floor, at rest, at a point of the floor."""
+        if not self.objects:
+            raise ValueError("there is no ball")
+        away = np.array([x, y], dtype=float) - self.robot.torso_pos[:2]
+        distance = float(np.hypot(*away))
+        if not distance <= BALL_DISTANCE[1]:            # also refuses nan
+            raise ValueError("too far from the robot")
+        if distance < BALL_DISTANCE[0]:                 # never inside the robot
+            away = away / distance * BALL_DISTANCE[0] if distance > 1e-6 else np.array([BALL_DISTANCE[0], 0])
+        data, ball = self.robot.data, self.robot.data.joint(BALL)
+        radius = self.robot.model.geom(BALL).size[0]
+        ball.qpos[:3] = *(self.robot.torso_pos[:2] + away), radius + 0.02
+        ball.qvel[:] = 0
+        mujoco.mj_forward(self.robot.model, data)
+
+    def _use(self, objects: bool):
+        self.objects = objects
+        self.env = self._envs[objects]
+        self.robot = self.env.robot
 
     def set_command(self, speed: float):
         if not 0.0 <= speed <= MAX_COMMAND:     # also refuses nan
@@ -122,21 +153,26 @@ class Simulation:
             "push": np.round(push, 3).tolist(),
             "upright": round(self.upright, 2),
             "falls": self.falls,
+            "objects": self.objects,
             "fall": self.fall,
         }
 
     def model(self) -> dict:
-        """The visible shapes, read from the same MuJoCo model that is simulated."""
-        m = self.robot.model
+        """The shapes that touch things, read from the MuJoCo model that is simulated.
+
+        The page draws the objects from these. The robot's own look is drawn by the
+        page (robot_look.js); its shapes here can be shown on top of it.
+        """
+        robot = self._envs[True].robot
+        m = robot.model
         shapes = [{
             "body": int(m.geom_bodyid[g]) - 1,       # index into frame()["poses"]
             "type": mujoco.mjtGeom(m.geom_type[g]).name.removeprefix("mjGEOM_").lower(),
             "size": m.geom_size[g].tolist(),
             "pos": m.geom_pos[g].tolist(),
             "quat": m.geom_quat[g].tolist(),
-            "color": m.geom_rgba[g, :3].tolist(),
-        } for g in range(m.ngeom) if m.geom_group[g] == 1]
-        torque_limits = m.actuator_forcerange[self.robot._act, 1]
+        } for g in range(m.ngeom) if m.geom_bodyid[g] and (m.geom_contype[g] or m.geom_conaffinity[g])]
+        torque_limits = m.actuator_forcerange[robot._act, 1]
         return {
             "shapes": shapes,
             "bodies": [m.body(i).name for i in range(1, m.nbody)],

@@ -35,13 +35,14 @@ class BipedEnv(gym.Env):
     metadata = {"render_modes": []}
 
     def __init__(self, stage="stand", *, hip_roll=None, planar=None, config=None,
-                 robot_config=None):
-        """`config` and `robot_config` replace the settings read from configs/."""
+                 robot_config=None, objects=()):
+        """`config` and `robot_config` replace the settings read from configs/.
+        `objects` are loose things on the floor (see build_model.py); the policy cannot sense them."""
         self.cfg = config if config is not None else load_stage(stage)
         self._stage_cfg = self._next_cfg = self.cfg
         self.robot = robot = Biped(
             robot_config if robot_config is not None
-            else load_config(hip_roll=hip_roll, planar=planar))
+            else load_config(hip_roll=hip_roll, planar=planar), objects)
         self.dt = robot.substeps * robot.model.opt.timestep
         self.max_steps = round(self.cfg["episode_seconds"] / self.dt)
 

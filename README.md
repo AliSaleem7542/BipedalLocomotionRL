@@ -37,7 +37,8 @@ python3 -m venv .venv
 
 Python runs the physics and the trained policy in real time; the browser only draws. Choose who controls
 the robot, set the walking speed, push it, pause or slow it down. The page names the checkpoint file and hash in use.
-Keys: arrows push, Space pauses, R new start, F follow, 1-4 choose the controller. Which checkpoints are offered is
+Click the floor to put the football there. "Physics view" shows the simple shapes that are really simulated.
+Keys: arrows push, Space pauses, R new start, F follow, O objects, P physics view, 1-4 choose the controller. Which checkpoints are offered is
 set in `configs/simulator.yaml`; they must exist in `runs/`. Only this computer can open the page, and it needs no internet.
 
 ### Train and evaluate
