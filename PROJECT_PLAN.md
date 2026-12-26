@@ -1056,6 +1056,19 @@ Target 2 (each side) was missed too; target 3 (hand-over) could not be measured.
 
 The robot remarks on what really happens (sent somewhere, arrived, ball kicked, pushed, fallen), in a bubble and aloud. The lines are fixed, not learned. Only a voice installed on the computer is used, never an online one; without one it quacks. The beak movement is decoration, not physics. Button "Voice" or key V.
 
+### 8.11 Second get-up trial, set up before training
+
+`get_up_trial2_500k`: 500,000 steps, seed 0, starting from the balancing policy (`exploration_1500k` best). Changes from trial 1:
+
+1. **It starts with balance.** The policy is converted to the larger action range so that its motor targets stay the same; checked: 82% standing on level 1 before and after.
+2. **Its own small noise** (0.09) instead of 0.55. With 0.14 or more, even the balancing policy falls every time.
+3. **Six levels** from leaning (20 degrees) through starts that are already falling to lying (85% of starts). It moves up when 60% stand at the end, checked every 25,000 steps.
+4. Starts with a leg inside the body are drawn again. The first trial had some of these.
+
+Before training, the converted policy stands at the end of 82/47/20/10/5/2% of the starts of levels 1 to 6 (60 each).
+
+**Targets** (`get_up_test.py`, best checkpoint; its unseen starts now exclude overlaps): as in 8.8, 1. at least 80% of 300 lying starts, 2. at least 60% from each side, 3. at least 80% still standing 5 s after the hand-over. **Sign of progress** if these are missed: at least 60% on level 3, which the starting policy manages in 20%.
+
 ---
 
 ## 9. Milestones and tests

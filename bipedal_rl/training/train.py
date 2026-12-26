@@ -32,6 +32,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv
 from .. import runs
 from ..envs.config import CONFIG_DIR, merge, stage_names
 from ..evaluation.evaluate import policy_controller, run_episodes
+from ..robot.config import without_ranges
 from .callbacks import CsvLog, RunCallback, peak_memory_mib
 from .guard import cpu_temperature, wait_until_cool
 
@@ -71,6 +72,23 @@ def with_new_inputs(weights: dict, wanted: dict) -> dict:
     return result
 
 
+def with_action_scale(weights: dict, ratio: np.ndarray) -> dict:
+    """The same policy for actions that move the joints `1 / ratio` times as far: the
+    motor targets, the noise on them and what the network makes of its last action stay
+    as they were. `ratio` has one number per joint, old scale / new scale."""
+    result, ratio = dict(weights), torch.as_tensor(ratio, dtype=torch.float32)
+    n = len(ratio)
+    result["action_net.weight"] = weights["action_net.weight"] * ratio[:, None]
+    result["action_net.bias"] = weights["action_net.bias"] * ratio
+    # State-dependent noise has one row per hidden unit, plain noise only one number per joint.
+    result["log_std"] = weights["log_std"] + torch.log(ratio)
+    last_action = slice(10 + 2 * n, 10 + 3 * n)          # see envs/biped_env.py
+    for name in ("mlp_extractor.policy_net.0.weight", "mlp_extractor.value_net.0.weight"):
+        result[name] = weights[name].clone()
+        result[name][:, last_action] /= ratio
+    return result
+
+
 def start_from(model: PPO, config: dict):
     """Copy another run's networks into a new model, with a fresh optimiser."""
     path = runs.ROOT / config["init"]["checkpoint"]
@@ -79,7 +97,12 @@ def start_from(model: PPO, config: dict):
     source = PPO.load(path, device="cpu")
     if source.use_sde != model.use_sde:
         raise ValueError("the starting policy uses the other exploration method; check --sde")
-    model.policy.load_state_dict(with_new_inputs(source.policy.state_dict(), model.policy.state_dict()))
+    weights = with_new_inputs(source.policy.state_dict(), model.policy.state_dict())
+    old = runs.make_env(runs.load_run(path.parents[1]))._action_scale
+    new = runs.make_env(config)._action_scale
+    if not np.array_equal(old, new):
+        weights = with_action_scale(weights, old / new)
+    model.policy.load_state_dict(weights)
     target = config["ppo"]["initial_action_std"]
     if target:
         # Training has made the noise too small to try anything new. It is
@@ -213,7 +236,7 @@ def main():
                 parser.error(f"--start-level must be between 1 and {count} for this stage")
             config["env"]["curriculum"]["start_level"] = args.start_level
         if init:
-            if config["robot"] != source["robot"]:
+            if without_ranges(config["robot"]) != without_ranges(source["robot"]):
                 parser.error("the starting policy was trained on a different robot")
             config["init"] = init
     # Monitoring only: nothing here changes what or how the policy learns.

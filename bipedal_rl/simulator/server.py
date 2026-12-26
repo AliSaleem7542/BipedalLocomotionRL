@@ -20,6 +20,7 @@ from .. import runs
 from ..envs.config import CONFIG_DIR
 from ..evaluation.evaluate import policy_controller, zero_controller
 from ..evaluation.mirror import mirrored_controller
+from ..robot.config import without_ranges
 from .simulation import Controller, GetUp, Simulation
 
 WEB = Path(__file__).parent / "web"
@@ -27,18 +28,12 @@ MIN_STEPS = 5                     # per 10 s, as for promotion in configs/env.ya
 RATES = (0.1, 0.25, 0.5, 1.0)     # simulated seconds per real second
 
 
-def _standing_robot(robot: dict) -> dict:
-    """The robot without its joint ranges, the only thing the flexible variant changes."""
-    joints = {name: {k: v for k, v in j.items() if k != "range"} for name, j in robot["joints"].items()}
-    return robot | {"variant": robot["variant"] | {"flexible": False}, "joints": joints}
-
-
 def load_get_up(s: dict, config: dict, runs_dir=runs.RUNS_DIR):
     """(GetUp, configuration with its flexible robot, description for the page)."""
     from stable_baselines3 import PPO
 
     run = runs.load_run(runs_dir / s["run"])
-    if _standing_robot(run["robot"]) != _standing_robot(config["robot"]):
+    if without_ranges(run["robot"]) != without_ranges(config["robot"]):
         raise ValueError(f"{s['run']} was trained on a different robot")
     if run["env"]["observation"] | {"target": True} != config["env"]["observation"] | {"target": True}:
         raise ValueError(f"{s['run']} was trained with a different observation")

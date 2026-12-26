@@ -95,14 +95,21 @@ class BipedEnv(gym.Env):
         rng, robot, n = self.np_random, self.robot, self.robot.num_joints
         noise = self.cfg["reset_noise"]
         tilt = math.radians(noise["tilt"])
-        joints = robot.nominal + rng.uniform(-1, 1, n) * noise["joint_pos"]
-        robot.reset(np.clip(joints, robot.joint_low, robot.joint_high),
-                    roll=rng.uniform(-tilt, tilt), pitch=rng.uniform(-tilt, tilt),
-                    velocity=rng.uniform(-1, 1, 2) * noise["velocity"],
-                    joint_vel=rng.uniform(-1, 1, n) * noise["joint_vel"])
+        while True:
+            joints = robot.nominal + rng.uniform(-1, 1, n) * noise["joint_pos"]
+            robot.reset(np.clip(joints, robot.joint_low, robot.joint_high),
+                        roll=rng.uniform(-tilt, tilt), pitch=rng.uniform(-tilt, tilt),
+                        velocity=rng.uniform(-1, 1, 2) * noise["velocity"],
+                        joint_vel=rng.uniform(-1, 1, n) * noise["joint_vel"])
+            if self.cfg["end_on_fall"] or not robot.overlaps_itself():
+                break       # only the starts for getting up are wide enough to fold a leg into the body
 
         if self.cfg["start"]["fallen"] and rng.random() < self.cfg["start"]["fallen"]:
             self._lie_down()
+        elif not self.cfg["end_on_fall"]:
+            robot.lift_out_of_floor()
+            hold = rng.uniform(*self.cfg["start"]["fall_time"])
+            robot.step(round(hold / robot.model.opt.timestep))
 
         command = self.cfg["command"]
         speed = rng.uniform(*command["speed"])
@@ -190,8 +197,10 @@ class BipedEnv(gym.Env):
     def _lie_down(self):
         """Drop the robot in a random position, until it lies on the floor."""
         robot, rng, start = self.robot, self.np_random, self.cfg["start"]
-        for _ in range(10):
+        for _ in range(100):
             robot.reset(rng.uniform(robot.joint_low, robot.joint_high))
+            if robot.overlaps_itself():
+                continue
             turn = rng.normal(size=4)
             robot.data.qpos[2:7] = start["drop_height"], *(turn / np.linalg.norm(turn))
             robot.step(round(start["settle"] / robot.model.opt.timestep))

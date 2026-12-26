@@ -1,10 +1,13 @@
 """Getting up from the floor: the flexible robot, the lying start and its rewards."""
 import numpy as np
 import pytest
+import torch
+from stable_baselines3 import PPO
 
 from bipedal_rl.envs import BipedEnv
 from bipedal_rl.envs.terminations import fall_reason
 from bipedal_rl.robot import Biped, load_config
+from bipedal_rl.training.train import with_action_scale
 
 
 @pytest.fixture(scope="module")
@@ -73,6 +76,39 @@ def test_actions_reach_every_joint_limit(env):
     robot = env.robot
     assert (robot.nominal + env._action_scale >= robot.joint_high - 1e-9).all()
     assert (robot.nominal - env._action_scale <= robot.joint_low + 1e-9).all()
+
+
+@pytest.mark.parametrize("level", range(6))
+def test_no_level_starts_with_parts_inside_each_other(level):
+    env = BipedEnv("get_up", robot_config=load_config(flexible=True))
+    env.set_level(env.cfg["curriculum"]["levels"][level])
+    for seed in range(60):
+        env.reset(seed=seed)
+        env.robot.step(1)
+        # An impact may press parts together for a moment, but nothing starts inside another.
+        assert env.robot.data.contact.dist.min(initial=0) > -0.012
+        assert np.abs(env.robot.data.qvel[:3]).max() < 3
+
+
+def test_a_policy_keeps_its_behaviour_with_another_action_scale():
+    model = PPO("MlpPolicy", BipedEnv("balance"), n_steps=8, batch_size=8, use_sde=True, device="cpu", seed=0)
+    old = {k: v.clone() for k, v in model.policy.state_dict().items()}
+    ratio = np.array([0.5 / 1.9, 0.5 / 2.1, 0.5 / 1.6] * 2)
+    obs = np.random.default_rng(0).normal(size=(20, 30)).astype(np.float32)
+
+    def outputs(obs):
+        x = torch.as_tensor(obs)
+        d = model.policy.get_distribution(x).distribution
+        return d.mean.detach().numpy(), d.stddev.detach().numpy(), model.policy.predict_values(x).detach().numpy()
+
+    mean, std, value = outputs(obs)
+    model.policy.load_state_dict(with_action_scale(old, ratio))
+    same = obs.copy()
+    same[:, 22:28] *= ratio                      # its last action, in the new units
+    new_mean, new_std, new_value = outputs(same)
+    np.testing.assert_allclose(new_mean, mean * ratio, rtol=1e-3, atol=1e-6)
+    np.testing.assert_allclose(new_std, std * ratio, rtol=1e-2)
+    np.testing.assert_allclose(new_value, value, rtol=1e-3, atol=1e-5)
 
 
 def test_the_planar_robot_is_refused():

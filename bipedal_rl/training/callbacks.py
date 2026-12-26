@@ -209,6 +209,9 @@ class RunCallback(BaseCallback):
         """Move to the next level once the current one is mastered without noise."""
         rule, self._judged_level = self.curriculum, self.level
         results = self._run_level(self.level, rule["episodes"], LEVEL_SEED)
+        if not self.config["env"]["end_on_fall"]:
+            self._judge_get_up(step, summarize(results)["stood"])
+            return
         summary = summarize(results) | summarize_gait(results)
         walked = [r for r in results if r["command"] > 0]
         reached = 10 * sum(r["reached"] for r in walked) / sum(r["seconds"] for r in walked)
@@ -227,6 +230,18 @@ class RunCallback(BaseCallback):
                      f"{summary['alternation']:.0%} alternating, {reached:.2f} points per 10 s"
                      + (f" -> promoted to level {self.level + 2}" if promoted else
                         " -> mastered" if mastered else ""))
+        if promoted:
+            self.level += 1
+            self.training_env.env_method("set_level", rule["levels"][self.level])
+
+    def _judge_get_up(self, step, stood):
+        rule = self.curriculum
+        mastered = stood >= rule["min_stood"]
+        promoted = mastered and self.level + 1 < len(rule["levels"])
+        self.level_log.write({"steps": step, "level": self.level + 1, "mastered": mastered,
+                              "promoted": promoted, "stood": round(stood, 4)})
+        self._report(f"LEVEL {self.level + 1}: {stood:.0%} standing at the end"
+                     + (f" -> promoted to level {self.level + 2}" if promoted else ""))
         if promoted:
             self.level += 1
             self.training_env.env_method("set_level", rule["levels"][self.level])
@@ -270,9 +285,10 @@ class RunCallback(BaseCallback):
         score, final = summary["reward"], {}
         if not self.config["env"]["end_on_fall"]:
             # Getting up: how often it ends up standing decides, the reward only breaks ties.
-            score = 1000 * summary["stood"] + summary["reward"]
+            # Then the level it had reached.
+            score = 1000 * summary["stood"] + 100 * self.level + summary["reward"]
             final = {"stood": summary["stood"], "score": score}
-        if self.curriculum["levels"]:
+        elif self.curriculum["levels"]:
             # The best checkpoint is the one that does best on the hardest level,
             # which needs every skill, not on the easy fixed task.
             hardest = summarize(self._run_level(-1, self.ppo["eval_episodes"], VALIDATION_SEED))

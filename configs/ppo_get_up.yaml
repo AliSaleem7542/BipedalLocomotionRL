@@ -3,3 +3,5 @@ learning_rate_final: 1.0e-4
 sde: {enabled: true}            # noise that persists moves the whole body, not just the joints
 push_validation: {forces: []}   # no pushes in this task
 eval_episodes: 100
+eval_every: 25_000              # also how often it can move up a level
+critic_warmup_steps: 24_576     # with --init-from: 3 updates that only teach the critic the new reward

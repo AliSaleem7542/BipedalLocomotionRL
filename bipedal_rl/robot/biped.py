@@ -68,6 +68,22 @@ class Biped:
         self.data.qpos[self._root_z] += lift - self.lowest_foot_point()
         mujoco.mj_forward(self.model, self.data)
 
+    def overlaps_itself(self):
+        """True if a leg is inside the body or inside its own foot."""
+        contact = self.data.contact
+        own = ~(contact.geom == self._floor).any(axis=1)
+        return bool(contact.dist[own].min(initial=0.0) < -1e-3)
+
+    def lift_out_of_floor(self):
+        """Raise the robot until no part of it is below the floor."""
+        for _ in range(5):
+            contact = self.data.contact
+            depth = -contact.dist[(contact.geom == self._floor).any(axis=1)].min(initial=0.0)
+            if depth < 1e-5:
+                return
+            self.data.qpos[self._root_z] += depth
+            mujoco.mj_forward(self.model, self.data)
+
     def set_targets(self, angles):
         """Desired joint angles (rad), limited to the joint ranges."""
         self.data.ctrl[self._act] = np.clip(angles, self.joint_low, self.joint_high)

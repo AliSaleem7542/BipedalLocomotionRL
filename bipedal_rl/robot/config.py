@@ -7,6 +7,13 @@ DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "robot.yaml"
 SIDES = ("left", "right")
 
 
+def without_ranges(robot: dict) -> dict:
+    """The robot without its joint ranges, the only thing the flexible variant changes
+    about its body. Used to tell whether two robots stand and walk alike."""
+    joints = {name: {k: v for k, v in j.items() if k != "range"} for name, j in robot["joints"].items()}
+    return robot | {"variant": robot["variant"] | {"flexible": False}, "joints": joints}
+
+
 def load_config(path=DEFAULT_CONFIG, *, hip_roll=None, planar=None, flexible=None) -> dict:
     """Read a robot YAML file, optionally overriding the variant switches."""
     cfg = yaml.safe_load(Path(path).read_text())

@@ -10,7 +10,20 @@ reward:
   weights: {rise: 1.0, raise_body: 2.0, standing: 4.0, action_change: -0.02, torque: -0.1, energy: -0.02,
             alive: 0.0, upright: 0.0, height: 0.0, tilt_rate: 0.0, forward_velocity: 0.0,
             lateral_velocity: 0.0, yaw_rate: 0.0, foot_slip: 0.0, joint_limit: 0.0}
+# Training goes from leaning, to falling, to lying, each level once the last one works
+# (since the second trial; the first trained on lying and leaning starts mixed).
 curriculum:
-  training:               # some attempts start half fallen, so that standing is seen from the beginning
-    start: {fallen: 0.6}
-    reset_noise: {joint_pos: 0.6, joint_vel: 1.0, tilt: 50.0, velocity: 0.1}
+  min_stood: 0.6
+  levels:
+    - reset_noise: {joint_pos: 0.3, joint_vel: 0.5, tilt: 20.0, velocity: 0.05}
+      start: {fallen: 0.0}
+    - reset_noise: {joint_pos: 0.6, joint_vel: 0.5, tilt: 35.0, velocity: 0.05}
+      start: {fallen: 0.0}
+    - reset_noise: {joint_pos: 1.0, joint_vel: 0.5, tilt: 45.0, velocity: 0.05}
+      start: {fallen: 0.0, fall_time: [0.0, 0.15]}
+    - reset_noise: {joint_pos: 1.5, joint_vel: 0.5, tilt: 55.0, velocity: 0.05}
+      start: {fallen: 0.0, fall_time: [0.0, 0.4]}
+    - reset_noise: {joint_pos: 1.5, joint_vel: 0.5, tilt: 60.0, velocity: 0.05}
+      start: {fallen: 0.5, fall_time: [0.0, 1.0]}
+    - reset_noise: {joint_pos: 1.5, joint_vel: 0.5, tilt: 60.0, velocity: 0.05}
+      start: {fallen: 0.85, fall_time: [0.0, 1.0]}
