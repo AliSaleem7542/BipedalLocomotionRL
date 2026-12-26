@@ -1069,6 +1069,20 @@ Before training, the converted policy stands at the end of 82/47/20/10/5/2% of t
 
 **Targets** (`get_up_test.py`, best checkpoint; its unseen starts now exclude overlaps): as in 8.8, 1. at least 80% of 300 lying starts, 2. at least 60% from each side, 3. at least 80% still standing 5 s after the hand-over. **Sign of progress** if these are missed: at least 60% on level 3, which the starting policy manages in 20%.
 
+### 8.12 Second get-up trial, results: failed
+
+`get_up_trial2_500k`: 507,904 steps in 15.3 min including evaluations, up to 59 °C, no pauses or throttling, at most 464 MiB.
+
+- **Lying starts: 0 of 300** (target 1: 80%, missed; target 2 missed; target 3 not measurable).
+- **Sign of progress: missed.** Level 3: 18% (100 starts; 60% wanted, 20% before training). It never left level 2, where 28 to 38% stood at each check.
+
+**Why: two faults in the design.**
+
+1. **Leaning is not a step towards getting up.** From rest, the balancing policy recovers from 15 degrees in 11 of 12 directions, from 25 in 2, from 35 in none. Beyond that the robot has to go down and rise again, which the leaning levels never show it.
+2. **The reward for standing was nearly invisible in training:** 0.01 to 0.07 per second out of 4. It asks for nearly still joints, and the exploration noise alone moves them more than that.
+
+**What could work.** The search (`scripts/get_up_search.py`) gives a way up from back, front and side. Put at moments along these ways (3.5 s long), the balancing policy finishes by itself from the last 1.2 to 1.7 s on, also from leans of 60 to 70 degrees with the body half raised. The usual method for such tasks is to start training near the end of a way up and move the start back towards lying as it succeeds. The policy would still learn all its movements from the reward; only the *starting positions* would come from the search, which a report must say. Not tried yet.
+
 ---
 
 ## 9. Milestones and tests
