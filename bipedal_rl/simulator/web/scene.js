@@ -100,6 +100,8 @@ export class RobotScene {
     this.world.add(...this.bodies);
     const byName = Object.fromEntries(model.bodies.map((name, i) => [name, this.bodies[i]]));
     this.look = dressRobot(byName);
+    this.jaw = byName.torso.getObjectByName("jaw");
+    this.talking = false;
     this.shapes = [];
     this.shapesShown = false;
     const outline = new THREE.MeshBasicMaterial({ color: 0x7fe3dc, wireframe: true, transparent: true, opacity: 0.35 });
@@ -228,7 +230,16 @@ export class RobotScene {
     });
   }
 
+  // Where the top of the head is on the screen, in pixels.
+  headOnScreen() {
+    const v = this.torso.localToWorld(new THREE.Vector3(0.01, 0, 0.115)).project(this.camera);
+    return [(v.x + 1) / 2 * this.canvas.clientWidth, (1 - v.y) / 2 * this.canvas.clientHeight];
+  }
+
   render() {
+    // Decoration, like the rest of the look: the beak is not part of the physics.
+    const open = this.talking ? 0.16 + 0.16 * Math.sin(performance.now() / 45) : 0;
+    this.jaw.rotation.y += (open - this.jaw.rotation.y) * 0.4;
     const p = this.torso.position;
     this.floor.position.set(Math.round(p.x / GRID) * GRID, Math.round(p.y / GRID) * GRID, 0);
     const x = p.x * SCALE, z = -p.y * SCALE;

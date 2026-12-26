@@ -10,8 +10,10 @@ from aiohttp.test_utils import TestClient, TestServer
 from bipedal_rl import runs
 from bipedal_rl.envs import BipedEnv
 from bipedal_rl.evaluation.evaluate import policy_controller, zero_controller
+from bipedal_rl.robot import load_config
 from bipedal_rl.simulator.server import WEB, Server, build
-from bipedal_rl.simulator.simulation import FALLEN_SECONDS, Controller, Simulation
+from bipedal_rl.simulator.simulation import (
+    FALLEN_SECONDS, GET_UP_SECONDS, Controller, GetUp, Simulation)
 from bipedal_rl.training.train import load_ppo_config, train
 
 TINY = dict(steps_per_env=128, minibatch=128, epochs=1, eval_every=512, eval_episodes=2,
@@ -310,3 +312,70 @@ def test_page_uses_only_local_files():
         if path.suffix in {".html", ".js", ".css"}:
             text = path.read_text().replace("http://www.w3.org/", "")
             assert "http://" not in text and "https://" not in text, path.name
+
+
+# -- getting up after a fall ---------------------------------------------------
+def helped(stands_up):
+    """A simulation whose get-up policy is replaced by one that works at once, or never."""
+    env = BipedEnv("steer", robot_config=load_config(flexible=True))
+    sim = None
+
+    def act(obs, n):
+        assert obs.shape == (1, 30)
+        if stands_up:
+            sim.robot.reset()
+        return np.zeros((1, n))
+
+    sim = Simulation({"env": env.cfg, "robot": env.robot.cfg},
+                     {"steering": Controller(zero_controller, True, steers=True, gets_up=True),
+                      "hold": Controller(zero_controller)},
+                     get_up=GetUp(act, np.array([1.9, 2.1, 1.6] * 2)))
+    sim.set_command(0.1)
+    return sim
+
+
+def fall(sim):
+    for i in range(300):
+        if i % 5 == 0:
+            sim.push("left", 4.0)                       # until it does fall
+        sim.step()
+        if sim.fall:
+            return
+    raise AssertionError("it did not fall")
+
+
+def test_after_getting_up_it_goes_on_to_the_same_goal():
+    sim = helped(True)
+    usual, episode = sim.env._action_scale.copy(), sim.episode
+    sim.go_to(3.0, 0.0)
+    fall(sim)
+    while not sim.getting_up:
+        sim.step()
+    assert sim.env.command == 0
+    np.testing.assert_array_equal(sim.env._action_scale, sim.get_up.action_scale)
+    while sim.getting_up:
+        sim.step()
+    assert (sim.falls, sim.get_ups, sim.fall, sim.episode) == (1, 1, None, episode)
+    assert sim.goal == (3.0, 0.0) and sim.env.command == 0.1
+    np.testing.assert_array_equal(sim.env._action_scale, usual)
+    fall(sim)                                          # falls count again afterwards
+    assert sim.falls == 2
+
+
+def test_if_it_cannot_get_up_there_is_a_new_start():
+    sim = helped(False)
+    fall(sim)
+    episode = sim.episode
+    for _ in range(round((GET_UP_SECONDS + 2) / sim.dt)):
+        sim.step()
+    assert sim.episode == episode + 1 and sim.get_ups == 0 and not sim.getting_up
+
+
+def test_controllers_that_did_not_learn_are_not_helped():
+    sim = helped(True)
+    sim.select("hold")
+    fall(sim)
+    for _ in range(round((FALLEN_SECONDS + 0.5) / sim.dt)):
+        sim.step()
+        assert not sim.getting_up
+    assert sim.get_ups == 0

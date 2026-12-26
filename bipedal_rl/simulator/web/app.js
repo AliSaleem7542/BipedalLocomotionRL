@@ -1,5 +1,6 @@
 // Connects the page to the simulation: shows its frames and sends the user's actions.
 import { RobotScene } from "./scene.js";
+import { Speech } from "./speech.js";
 import { buildTorques, drawFeet, drawSpeed, drawTraining, trim } from "./charts.js";
 
 const $ = (id) => document.getElementById(id);
@@ -10,6 +11,8 @@ const [setup, trained] = await Promise.all(
   ["api/setup", "api/history"].map(async (url) => (await fetch(url)).json()));
 const { model, policies, rates } = setup;
 const scene = new RobotScene($("scene"), model);
+const speech = new Speech($("bubble"), (on) => { scene.talking = on; });
+const ballIndex = model.bodies.indexOf("football");
 const showTorques = buildTorques($("torques"), model.joints, model.torque_limits);
 
 let socket, frames = [], history = [], playhead = 0, latest = null, dirty = false;
@@ -32,6 +35,7 @@ function connect() {
 function receive(frame) {
   const before = latest;
   latest = frame;
+  if (frame !== before && (!before || frame.time !== before.time || frame.goal !== before.goal)) speech.watch(before, frame, ballIndex);
   dirty = true;
   if (!before || frame.episode !== before.episode || frame.time < before.time) {
     frames = [];
@@ -70,6 +74,7 @@ function draw(now) {
     scene.setPose(a.poses, b.poses, mix);
   }
   scene.render();
+  speech.draw(scene.headOnScreen());
   if (dirty) { dirty = false; showState(); }
   requestAnimationFrame(draw);
 }
@@ -84,7 +89,10 @@ let shownPolicy = null, readingsAt = 0;
 function showState() {
   const f = latest, policy = policies.find((p) => p.id === f.policy);
   if (f.policy !== shownPolicy) { shownPolicy = f.policy; showPolicy(policy); }
-  say(f.fall ? `${FALLS[f.fall] ?? "It fell"}. New start in a moment.` : "");
+  const helped = setup.get_up && policy.gets_up;
+  say(f.getting_up ? "Getting up by itself" : f.fall ? `${FALLS[f.fall] ?? "It fell"}. ${helped ? "It will get up by itself" : "New start in a moment"}.` : "");
+  $("got-up").hidden = !helped;
+  $("get-ups").textContent = f.get_ups;
 
   drawSpeed($("speed-chart"), history);
   drawFeet($("feet-chart"), history);
@@ -116,7 +124,8 @@ function showPolicy(policy) {
   for (const b of $("policies").children) b.setAttribute("aria-checked", b.dataset.id === policy.id);
   $("checkpoint").replaceChildren(...(policy.file
     ? ["Running ", code(policy.file), " (", code(policy.hash), ")",
-      policy.mirror ? ". For right turns the network sees itself in a mirror." : ""]
+      policy.mirror ? ". For right turns the network sees itself in a mirror." : ".",
+      ...(setup.get_up && policy.gets_up ? [" After a fall: ", code(setup.get_up.file), "."] : [])]
     : ["No network is running."]));
   $("command").disabled = !policy.told_speed;
   drawTraining($("training"), trained[policy.id], policy.steps);
@@ -180,6 +189,11 @@ $("follow").onclick = follow;
 $("objects").onclick = objects;
 $("shapes").onclick = shapes;
 $("chase").onclick = chase;
+const voice = () => {
+  speech.setSound(!speech.sound);
+  $("voice").setAttribute("aria-pressed", speech.sound);
+};
+$("voice").onclick = voice;
 for (const b of document.querySelectorAll("[data-push]")) b.onclick = () => push(b.dataset.push);
 
 addEventListener("keydown", (event) => {
@@ -193,9 +207,10 @@ addEventListener("keydown", (event) => {
   else if (event.key === "o") objects();
   else if (event.key === "p") shapes();
   else if (event.key === "c") chase();
+  else if (event.key === "v") voice();
   else if (policies[event.key - 1]) send({ type: "policy", id: policies[event.key - 1].id });
 });
 
 connect();
 requestAnimationFrame(draw);
-window.simulator = { get latest() { return latest; }, scene };     // for tests and the console
+window.simulator = { get latest() { return latest; }, scene, speech };     // for tests and the console

@@ -20,11 +20,31 @@ from .. import runs
 from ..envs.config import CONFIG_DIR
 from ..evaluation.evaluate import policy_controller, zero_controller
 from ..evaluation.mirror import mirrored_controller
-from .simulation import Controller, Simulation
+from .simulation import Controller, GetUp, Simulation
 
 WEB = Path(__file__).parent / "web"
 MIN_STEPS = 5                     # per 10 s, as for promotion in configs/env.yaml
 RATES = (0.1, 0.25, 0.5, 1.0)     # simulated seconds per real second
+
+
+def _standing_robot(robot: dict) -> dict:
+    """The robot without its joint ranges, the only thing the flexible variant changes."""
+    joints = {name: {k: v for k, v in j.items() if k != "range"} for name, j in robot["joints"].items()}
+    return robot | {"variant": robot["variant"] | {"flexible": False}, "joints": joints}
+
+
+def load_get_up(s: dict, config: dict, runs_dir=runs.RUNS_DIR):
+    """(GetUp, configuration with its flexible robot, description for the page)."""
+    from stable_baselines3 import PPO
+
+    run = runs.load_run(runs_dir / s["run"])
+    if _standing_robot(run["robot"]) != _standing_robot(config["robot"]):
+        raise ValueError(f"{s['run']} was trained on a different robot")
+    if run["env"]["observation"] | {"target": True} != config["env"]["observation"] | {"target": True}:
+        raise ValueError(f"{s['run']} was trained with a different observation")
+    path = runs.find_checkpoint(runs_dir / s["run"], s["checkpoint"])
+    get_up = GetUp(policy_controller(PPO.load(path, device="cpu")), runs.make_env(run)._action_scale)
+    return get_up, config | {"robot": run["robot"]}, {"file": f"{s['run']}/{path.name}", "hash": runs.file_hash(path)}
 
 
 def load_policies(settings: dict, runs_dir=runs.RUNS_DIR):
@@ -34,7 +54,8 @@ def load_policies(settings: dict, runs_dir=runs.RUNS_DIR):
     controllers, about, config = {}, [], None
     for name, s in settings.items():
         entry, inputs = {"id": name, "label": s["label"], "note": s["note"], "told_speed": s.get("told_speed", False),
-                 "steers": s.get("steers", False), "mirror": s.get("mirror", False)}, None
+                 "steers": s.get("steers", False), "mirror": s.get("mirror", False),
+                 "gets_up": s.get("gets_up", False)}, None
         if "run" in s:
             folder = runs_dir / s["run"]
             run = runs.load_run(folder)
@@ -59,7 +80,7 @@ def load_policies(settings: dict, runs_dir=runs.RUNS_DIR):
                       "steps": model.num_timesteps}
         else:
             act = zero_controller
-        controllers[name] = Controller(act, entry["told_speed"], entry["steers"], inputs)
+        controllers[name] = Controller(act, entry["told_speed"], entry["steers"], inputs, entry["gets_up"])
         about.append(entry)
     if config is None:
         raise ValueError("at least one controller must be a trained run")
@@ -222,7 +243,10 @@ def build(settings: dict | None = None, runs_dir=runs.RUNS_DIR, seed=0) -> Serve
     if settings is None:
         settings = yaml.safe_load((CONFIG_DIR / "simulator.yaml").read_text())
     config, controllers, about = load_policies(settings["policies"], runs_dir)
-    simulation = Simulation(config, controllers, seed, settings.get("objects", ()))
+    get_up = about_get_up = None
+    if settings.get("get_up"):
+        get_up, config, about_get_up = load_get_up(settings["get_up"], config, runs_dir)
+    simulation = Simulation(config, controllers, seed, settings.get("objects", ()), get_up)
     simulation.set_command(0.15)
-    setup = {"model": simulation.model(), "policies": about, "rates": RATES}
+    setup = {"model": simulation.model(), "policies": about, "get_up": about_get_up, "rates": RATES}
     return Server(simulation, setup, load_history(settings["policies"], runs_dir))

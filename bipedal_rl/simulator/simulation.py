@@ -2,7 +2,8 @@
 
 Every movement comes from BipedEnv: the chosen controller reads the observation
 and sets the motor targets 50 times per second, exactly as in training and
-evaluation. The page can only change the commanded speed, choose a point to walk
+evaluation. After a fall the get-up policy takes over and hands back once the
+robot stands; that switch is a fixed rule. The page can only change the commanded speed, choose a point to walk
 to, push the robot, move the ball, or choose another controller.
 """
 import math
@@ -24,7 +25,16 @@ BALL_DISTANCE = (0.12, 3.0) # m from the robot within which the ball can be plac
 # 0.5 m at 0.15 m/s but reaches them at 0.10, and hardly turns at all at 0.20.
 STEER_SPEED, NEAR_SPEED, NEAR = 0.15, 0.10, 0.5
 MAX_DISTANCE = 5.0         # m from the robot within which it can be sent somewhere
-FALLEN_SECONDS = 2.0       # a fallen robot lies there this long before a new start
+FALLEN_SECONDS = 2.0       # a fallen robot lies there this long before a new start,
+LYING_SECONDS = 1.0        # or this long before it gets up by itself
+GET_UP_SECONDS = 10.0      # time to get up, then a new start
+STANDING_SECONDS = 0.5     # standing this long, it is up again
+
+
+@dataclass
+class GetUp:
+    act: Callable
+    action_scale: np.ndarray   # it moves the joints further than the other policies
 
 
 @dataclass
@@ -33,10 +43,12 @@ class Controller:
     told_speed: bool = False   # is given the chosen speed; the others are told 0
     steers: bool = False       # walks to a chosen point; stands while there is none
     inputs: int | None = None  # how many of the observation's numbers it was built for
+    gets_up: bool = False      # the get-up policy helps it after a fall
 
 
 class Simulation:
-    def __init__(self, config: dict, controllers: dict[str, Controller], seed=0, objects=()):
+    def __init__(self, config: dict, controllers: dict[str, Controller], seed=0, objects=(),
+                 get_up: GetUp | None = None):
         """`config` is a run's configuration (runs.load_run). Its random pushes are
         switched off and its episodes do not end until the robot falls. `objects`
         are loose things on the floor; without them it is exactly the training world."""
@@ -46,6 +58,8 @@ class Simulation:
         self.has_objects = bool(objects)
         self._use(self.has_objects)
         self.dt = self.env.dt
+        self.get_up = get_up
+        self._usual_scale = self.env._action_scale.copy()
         self.controllers = controllers
         self.selected = next(iter(controllers))
         self.command = 0.0     # what the user asked for
@@ -54,6 +68,7 @@ class Simulation:
         self.seed = seed
         self.episode = 0       # changes at every start, so the page can tell them apart
         self.falls = 0
+        self.get_ups = 0
         self._start()
 
     # -- what the user can do -----------------------------------------------
@@ -62,7 +77,7 @@ class Simulation:
         if name not in self.controllers:
             raise ValueError(f"unknown controller {name!r}")
         self.selected = name
-        self.falls = 0
+        self.falls = self.get_ups = 0
         self._start()
 
     def set_objects(self, on: bool):
@@ -133,11 +148,20 @@ class Simulation:
     # -- time ---------------------------------------------------------------
     def step(self):
         """Advance one control period (20 ms)."""
+        if self.getting_up:
+            self._get_up()
+            return
         if self.fall is not None:
             # Out of the policy's hands: the motors keep their last targets.
             self.robot.step()
             self._down += self.dt
-            if self._down >= FALLEN_SECONDS or not np.isfinite(self.robot.data.qpos).all():
+            if not np.isfinite(self.robot.data.qpos).all():
+                self.reset()
+            elif self.get_up and self.controllers[self.selected].gets_up:
+                if self._down >= LYING_SECONDS:
+                    self._obs = self.env.continue_as(self.get_up.action_scale, end_on_fall=False)
+                    self.getting_up, self._down = True, 0.0
+            elif self._down >= FALLEN_SECONDS:
                 self.reset()
             return
         if self.goal:
@@ -155,9 +179,25 @@ class Simulation:
             if self.fall == "invalid_state":
                 self.reset()
 
+    def _get_up(self):
+        """One period of the get-up policy; hands back once the robot stands."""
+        action = self.get_up.act(self._obs[None, :12 + 3 * self.robot.num_joints], self.robot.num_joints)[0]
+        self._obs, _, broken, _, info = self.env.step(action)
+        self._down += self.dt
+        if info["up_time"] >= STANDING_SECONDS:
+            self.fall, self.getting_up, self.upright = None, False, 0.0
+            self.get_ups += 1
+            self.env.continue_as(self._usual_scale)
+            self._instruct()                            # a goal it had is still its goal
+            self._obs = self.env._observe()
+        elif broken or self._down >= GET_UP_SECONDS:
+            self.reset()
+
     def _instruct(self):
         """Pass the user's wishes on to the environment, which tells the policy."""
         controller = self.controllers[self.selected]
+        if self.getting_up:
+            return                                      # it is told once it stands
         if self.chasing:
             # A point behind the ball: sent to the ball itself, it would stop beside it.
             ball = self.robot.data.body(BALL).xpos[:2]
@@ -173,6 +213,8 @@ class Simulation:
 
     def _start(self):
         controller = self.controllers[self.selected]
+        self.getting_up = False
+        self.env._action_scale = self._usual_scale
         self.goal = None
         self.chasing = self.chasing and self.objects and controller.steers
         told = self.command if controller.told_speed and not controller.steers else 0.0
@@ -207,6 +249,8 @@ class Simulation:
             "falls": self.falls,
             "objects": self.objects,
             "fall": self.fall,
+            "getting_up": self.getting_up,
+            "get_ups": self.get_ups,
         }
 
     def model(self) -> dict:

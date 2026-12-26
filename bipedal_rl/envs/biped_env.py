@@ -215,6 +215,23 @@ class BipedEnv(gym.Env):
         return (reason is None and robot.tilt < UP_TILT
                 and robot.torso_height > UP_HEIGHT * robot.nominal_height)
 
+    def continue_as(self, action_scale, end_on_fall=True):
+        """Go on from the present position with another task's actions, told to stand.
+        Used by the simulator to change between getting up and the other policies."""
+        self.cfg = merge(self.cfg, {"end_on_fall": end_on_fall})
+        self._action_scale = np.asarray(action_scale, dtype=float)
+        self._action = np.zeros(self.robot.num_joints)      # as after a reset
+        self._contact = self._foot_contact()
+        self._support_time, self._support_foot, self._alternating = 0.0, None, False
+        self._up_time = 0.0
+        self.target, self.command = None, 0.0
+        self._start_heading = self.robot.heading
+        self._deviation = 0.0
+        self._fixed_push = self._next_push = self._push_end = None
+        self._running = True
+        self._obs = self._observe()
+        return self._obs.copy()
+
     # -- target points ------------------------------------------------------
     def go_to(self, point, speed):
         """Walk to a point of the floor (x, y) and stand there. Used by the simulator."""

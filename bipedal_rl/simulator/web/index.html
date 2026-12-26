@@ -41,9 +41,11 @@
     <div><dt>Lean</dt><dd id="tilt">0°</dd></div>
     <div><dt>Upright for</dt><dd id="upright">0:00</dd></div>
     <div><dt>Falls</dt><dd id="falls">0</dd></div>
+    <div id="got-up" hidden><dt>Got up</dt><dd id="get-ups">0</dd></div>
   </dl>
 </aside>
 
+<p id="bubble" aria-live="off" hidden></p>
 <p id="message" role="status" hidden></p>
 
 <p id="hint"></p>
@@ -76,6 +78,7 @@
     <button id="objects" title="O">Objects</button>
     <button id="chase" title="C">Chase ball</button>
     <button id="shapes" aria-pressed="false" title="P: the simple shapes the physics uses">Physics view</button>
+    <button id="voice" aria-pressed="true" title="V">Voice</button>
     <div id="rates" role="radiogroup" aria-label="Playback speed"></div>
   </div>
 </div>

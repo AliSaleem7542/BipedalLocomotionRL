@@ -1034,6 +1034,28 @@ It stopped falling by hardly moving. Trial 1 stays the policy in use.
 2. At least 60% from each of back, front, left and right.
 3. Handing over to the steering policy afterwards: at least 80% of those that stood up still stand 5 s later.
 
+### 8.9 First get-up trial, results: failed
+
+`get_up_trial1_500k`: 507,904 steps in 12.2 min including evaluations, up to 68 °C, no pauses or throttling, at most 430 MiB.
+
+| 300 unseen lying starts | Stood up within 5 s |
+|---|---|
+| Trained policy (**target 1: 80%**) | **0%, missed** |
+| Same network before training | 0% |
+| Motors holding the standing pose | 0% |
+
+Target 2 (each side) was missed too; target 3 (hand-over) could not be measured.
+
+**Why.** The new network never experienced standing: the reward for it was 0.000 throughout, even in the attempts that started half fallen. It had no balance, so it stayed up for less than 0.2 s even when started upright. What it learned was to lie using less effort (energy cost down by about 70%) and slightly more upright.
+
+**What this suggests.** The balancing policy, put in the same half-fallen starts, collects that reward from the first moment: up to 5/15/25/35/50 degrees of tilt, 100/97/70/50/23% of the attempts end standing (60 each). So a second trial should start from that policy, with its outputs rescaled to the larger action range, and move the starts from leaning to lying in levels. Not done yet, and not known to work.
+
+**In the simulator** the get-up policy is not used. The hand-over (lie 1 s, get up, continue to the same goal) is written and tested with a stand-in policy, and is switched on by a `get_up:` entry in `configs/simulator.yaml` once a policy works.
+
+### 8.10 Speaking
+
+The robot remarks on what really happens (sent somewhere, arrived, ball kicked, pushed, fallen), in a bubble and aloud. The lines are fixed, not learned. Only a voice installed on the computer is used, never an online one; without one it quacks. The beak movement is decoration, not physics. Button "Voice" or key V.
+
 ---
 
 ## 9. Milestones and tests

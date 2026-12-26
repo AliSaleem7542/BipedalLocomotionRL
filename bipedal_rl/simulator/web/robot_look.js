@@ -91,7 +91,12 @@ function torso(body, paint) {
     v.z = v.z * thick * (1 - 0.45 * v.x) + lift * v.x * v.x;
   });
   add(head, bill(1, 0.45), paint.beak, [0.038, 0, -0.005], [0, 0.06, 0], [0.020, 0.0165, 0.0062]);
-  add(head, bill(0.8, 0.2), paint.beak, [0.034, 0, -0.0105], [0, 0.14, 0], [0.016, 0.0135, 0.0042]);
+  // The lower half hangs from its back end, so that the beak can open (scene.js).
+  const jaw = new THREE.Group();
+  jaw.name = "jaw";
+  jaw.position.set(0.020, 0, -0.0085);
+  head.add(jaw);
+  add(jaw, bill(0.8, 0.2), paint.beak, [0.014, 0, -0.002], [0, 0.14, 0], [0.016, 0.0135, 0.0042]);
   for (const out of [1, -1]) {
     add(head, new THREE.SphereGeometry(0.0068, 28, 20), paint.eye, [0.0215, out * 0.0215, 0.0075]);
     add(head, new THREE.SphereGeometry(0.0019, 12, 10), paint.glint, [0.0268, out * 0.0245, 0.0112]);
