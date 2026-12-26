@@ -975,6 +975,19 @@ Also reported: success by direction, 0.15 and 0.20 m/s, pushes, the balance task
 
 **In the simulator** the policy "Goes where you click" uses this checkpoint, at 0.15 m/s unless changed. The page passes on only the direction. 30 points in a row: 30 reached at each speed, falls 0 at 0.15 and 3 at 0.10 m/s. "Chase ball" aims 30 cm behind the ball: no falls in 2 min at each of 0.10, 0.15 and 0.20 m/s, and the ball travelled 12 to 20 m.
 
+### 8.6 Second steering trial, set up before training
+
+`steer_trial2_500k`: 500,000 steps, seed 0, from trial 1's best checkpoint (sha256 `cd8e8585dbb9`), otherwise as in 8.4. Two changes: it starts on level 3 (`--start-level 3`; points in all directions, never trained so far), and that level now has points from 0.2 m instead of 0.5 m.
+
+**Targets** (`point_test.py`, 200 points each, best checkpoint):
+
+1. Points 0.5 to 1 m away: at least 80% reached without falling, at 0.10 and at 0.15 m/s.
+2. To the right (45 to 135 degrees) at 0.10 m/s: at least 80%.
+3. Points 0.2 to 0.5 m away, 0.10 m/s: at least 80%.
+4. Kept: straight for 20 s at 0.10 m/s with survival and alternation at least 80% and at most 20 degrees of turn; balance task at least 80%.
+
+The far points are the same 200 as in 8.5, so that before and after are compared on equal terms; nothing was selected on them.
+
 ---
 
 ## 9. Milestones and tests

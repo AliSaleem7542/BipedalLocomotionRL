@@ -20,5 +20,5 @@ curriculum:
       target: {angle: 75.0}
       push: {force: [1.0, 2.0]}
     - command: {speed: [0.05, 0.20], stand_probability: 0.2}
-      target: {angle: 180.0}
+      target: {angle: 180.0, distance: [0.2, 1.0]}   # closer points since the second trial
       push: {force: [1.0, 2.5]}
