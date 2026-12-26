@@ -1081,7 +1081,7 @@ Before training, the converted policy stands at the end of 82/47/20/10/5/2% of t
 1. **Leaning is not a step towards getting up.** From rest, the balancing policy recovers from 15 degrees in 11 of 12 directions, from 25 in 2, from 35 in none. Beyond that the robot has to go down and rise again, which the leaning levels never show it.
 2. **The reward for standing was nearly invisible in training:** 0.01 to 0.07 per second out of 4. It asks for nearly still joints, and the exploration noise alone moves them more than that.
 
-**What could work.** The search (`scripts/get_up_search.py`) gives a way up from back, front and side. Put at moments along these ways (3.5 s long), the balancing policy finishes by itself from the last 1.2 to 1.7 s on, also from leans of 60 to 70 degrees with the body half raised. The usual method for such tasks is to start training near the end of a way up and move the start back towards lying as it succeeds. The policy would still learn all its movements from the reward; only the *starting positions* would come from the search, which a report must say. Not tried yet.
+**What could work.** The search (`scripts/get_up_search.py`) gives a way up from back, front and side. Put at moments along these ways (3.5 s long), the balancing policy finishes by itself from about the last 1.3 s on (checked every 0.24 s, one way per side), also from leans of 55 to 75 degrees with the body half raised. The usual method for such tasks is to start training near the end of a way up and move the start back towards lying as it succeeds. The policy would still learn all its movements from the reward; only the *starting positions* would come from the search, which a report must say. Not tried yet.
 
 ---
 
