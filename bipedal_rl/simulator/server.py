@@ -19,6 +19,7 @@ from aiohttp import WSMsgType, web
 from .. import runs
 from ..envs.config import CONFIG_DIR
 from ..evaluation.evaluate import policy_controller, zero_controller
+from ..evaluation.mirror import mirrored_controller
 from .simulation import Controller, Simulation
 
 WEB = Path(__file__).parent / "web"
@@ -33,7 +34,7 @@ def load_policies(settings: dict, runs_dir=runs.RUNS_DIR):
     controllers, about, config = {}, [], None
     for name, s in settings.items():
         entry, inputs = {"id": name, "label": s["label"], "note": s["note"], "told_speed": s.get("told_speed", False),
-                 "steers": s.get("steers", False)}, None
+                 "steers": s.get("steers", False), "mirror": s.get("mirror", False)}, None
         if "run" in s:
             folder = runs_dir / s["run"]
             run = runs.load_run(folder)
@@ -52,6 +53,8 @@ def load_policies(settings: dict, runs_dir=runs.RUNS_DIR):
             model = PPO.load(path, device="cpu")
             act = policy_controller(model)       # no exploration noise
             inputs = model.observation_space.shape[0]
+            if s.get("mirror"):
+                act = mirrored_controller(act)
             entry |= {"file": f"{s['run']}/{path.name}", "hash": runs.file_hash(path),
                       "steps": model.num_timesteps}
         else:

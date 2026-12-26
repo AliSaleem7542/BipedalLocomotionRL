@@ -132,6 +132,10 @@ def test_a_click_only_tells_the_policy_the_direction():
     sim.go_to(*(sim.robot.torso_pos[:2] + [0.05, 0]))
     sim.step()
     assert sim.goal is None and sim.env.command == 0                    # arrived: stand
+    sim.go_to(0.8, 0.0)                                                 # and again
+    for _ in range(3):
+        sim.step()
+    assert sim.goal == (0.8, 0.0) and sim.env.command == 0.1
     for point in ((99, 0), (float("nan"), 0)):
         with pytest.raises(ValueError):
             sim.go_to(*point)

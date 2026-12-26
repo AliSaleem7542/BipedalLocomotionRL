@@ -11,6 +11,7 @@ policies:
     checkpoint: best
     told_speed: true
     steers: true
+    mirror: true         # right turns use the network in the mirror (evaluation/mirror.py)
   walking:
     label: Walking
     note: Learned to balance first, then to step

@@ -973,7 +973,7 @@ Also reported: success by direction, 0.15 and 0.20 m/s, pushes, the balance task
 - **Balance was kept:** balance task 89% (holding still 69.5%, trial 5 91%), pushes of 1/2/3 N while walking 100/100/90%.
 - **Limits:** one seed. Points nearer than 0.5 m were not trained: it can circle them.
 
-**In the simulator** the policy "Goes where you click" uses this checkpoint, at 0.15 m/s unless changed. The page passes on only the direction. 30 points in a row: 30 reached at each speed, falls 0 at 0.15 and 3 at 0.10 m/s. "Chase ball" aims 30 cm behind the ball: no falls in 2 min at each of 0.10, 0.15 and 0.20 m/s, and the ball travelled 12 to 20 m.
+**In the simulator** the policy "Goes where you click" uses this checkpoint, at 0.15 m/s unless changed. The page passes on only the direction. (An earlier claim of 30 points reached in a row was wrong: an error in the simulator counted every click after the first as reached at once. Corrected measurement in 8.7.) "Chase ball" aims 30 cm behind the ball: no falls in 2 min at each of 0.10, 0.15 and 0.20 m/s, and the ball travelled 12 to 20 m.
 
 ### 8.6 Second steering trial, set up before training
 
@@ -987,6 +987,36 @@ Also reported: success by direction, 0.15 and 0.20 m/s, pushes, the balance task
 4. Kept: straight for 20 s at 0.10 m/s with survival and alternation at least 80% and at most 20 degrees of turn; balance task at least 80%.
 
 The far points are the same 200 as in 8.5, so that before and after are compared on equal terms; nothing was selected on them.
+
+### 8.7 Second steering trial and the mirror, results
+
+**Trial 2 failed.** `steer_trial2_500k`: 507,904 steps in 20.4 min, up to 62 °C, one pause (94 throttling events in the first seconds, with the laptop back on its Balanced profile; moved to the efficiency cores, none after that), at most 430 MiB. Best checkpoint: the last one.
+
+| 200 points each | Trial 2 | Trial 1 | Target |
+|---|---|---|---|
+| 0.5 to 1 m, 0.10 m/s | **51%**, none fell | 77%, 22% fell | 80%, missed |
+| 0.5 to 1 m, 0.15 m/s | **67.5%** | 93% | 80%, missed |
+| To the right, 0.10 m/s | **0%** | 44% | 80%, missed |
+| 0.2 to 0.5 m, 0.10 m/s | **51%** | 74.5% | 80%, missed |
+| Straight, 0.10 m/s: survival / alternation / turn | 100% / 83% / 7 deg | 100% / 95% / 12 deg | met |
+| Straight, 0.10 m/s: speed | 0.047 m/s | 0.100 m/s | |
+| Balance task | **35.5%** | 89% | 80%, missed |
+
+It stopped falling by hardly moving. Trial 1 stays the policy in use.
+
+**The mirror** (`evaluation/mirror.py`). Trial 1 turns left well and right badly, although the robot is symmetric. For a target more than 30 degrees to the right, the network now sees the mirror image of the situation and its actions are swapped between the legs. Every action still comes from the network, but the rule is ours and not learned: **say so when reporting these results**. A test confirms that mirrored actions give the mirrored motion.
+
+| Trial 1, 100 new points each | Without mirror | With mirror |
+|---|---|---|
+| 0.5 to 1 m, 0.10 m/s | 77%, 23% fell | **95%, none fell** |
+| 0.5 to 1 m, 0.15 m/s | 92% | **98%** |
+| 0.2 to 0.5 m, 0.10 m/s | 73%, 25% fell | **94%, none fell** |
+| 0.2 to 0.5 m, 0.15 m/s | 55% | 38% (circles them) |
+| 0.5 to 1 m, 0.20 m/s | 3% | 3% (hardly turns) |
+
+**In the simulator** the steering speed is therefore limited to 0.15 m/s, and to 0.10 m/s within 0.5 m of the point. 50 clicks one after another, 0.2 to 1 m away in any direction, 30 s each: 48 reached and no fall with the slider at 0.15 or 0.20 (median 8 s), 40 reached and 2 falls at 0.10. The misses were nearly all behind the robot.
+
+**Limits:** one seed.
 
 ---
 

@@ -115,7 +115,8 @@ function showState() {
 function showPolicy(policy) {
   for (const b of $("policies").children) b.setAttribute("aria-checked", b.dataset.id === policy.id);
   $("checkpoint").replaceChildren(...(policy.file
-    ? ["Running ", code(policy.file), " (", code(policy.hash), ")"]
+    ? ["Running ", code(policy.file), " (", code(policy.hash), ")",
+      policy.mirror ? ". For right turns the network sees itself in a mirror." : ""]
     : ["No network is running."]));
   $("command").disabled = !policy.told_speed;
   drawTraining($("training"), trained[policy.id], policy.steps);
@@ -129,7 +130,8 @@ function code(text) {
 
 function showCommand() {
   const told = policies.find((p) => p.id === shownPolicy)?.told_speed, speed = Number($("command").value);
-  $("command-value").textContent = !told ? "Always asked to stand" : speed ? `${speed.toFixed(2)} m/s` : "Stand still";
+  const limited = steers() && speed > 0.15;
+  $("command-value").textContent = limited ? "0.15 m/s while steering" : !told ? "Always asked to stand" : speed ? `${speed.toFixed(2)} m/s` : "Stand still";
   $("force-value").textContent = `${Number($("force").value).toFixed(1)} N for 0.1 s`;
 }
 

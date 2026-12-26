@@ -20,6 +20,9 @@ MAX_PUSH = 4.0             # N, the strongest push used in training
 DIRECTIONS = {"forward": 0.0, "left": math.pi / 2, "backward": math.pi, "right": -math.pi / 2}
 BALL = "football"
 BALL_DISTANCE = (0.12, 3.0) # m from the robot within which the ball can be placed
+# m/s. Measured on 100 points each: the steering policy circles points nearer than
+# 0.5 m at 0.15 m/s but reaches them at 0.10, and hardly turns at all at 0.20.
+STEER_SPEED, NEAR_SPEED, NEAR = 0.15, 0.10, 0.5
 MAX_DISTANCE = 5.0         # m from the robot within which it can be sent somewhere
 FALLEN_SECONDS = 2.0       # a fallen robot lies there this long before a new start
 
@@ -137,12 +140,12 @@ class Simulation:
             if self._down >= FALLEN_SECONDS or not np.isfinite(self.robot.data.qpos).all():
                 self.reset()
             return
-        if self.chasing:
-            self._instruct()
+        if self.goal:
+            self._instruct()                            # the distance or the ball has changed
         controller = self.controllers[self.selected]
         action = controller.act(self._obs[None, :controller.inputs], self.robot.num_joints)[0]
         self._obs, _, fell, _, info = self.env.step(action)
-        if info["reached"] and not self.chasing:
+        if self.goal and self.env.target is None and not self.chasing:
             self.goal = None                            # the environment told it to stand
         self.upright += self.dt
         if fell:
@@ -161,7 +164,9 @@ class Simulation:
             away = ball - self.robot.torso_pos[:2]
             self.goal = tuple((ball + away / max(np.hypot(*away), 1e-6) * 0.3).tolist())
         if controller.steers and self.goal and self.command > 0:
-            self.env.go_to(self.goal, self.command)
+            distance = np.hypot(*(np.array(self.goal) - self.robot.torso_pos[:2]))
+            limit = NEAR_SPEED if distance < NEAR and not self.chasing else STEER_SPEED
+            self.env.go_to(self.goal, min(self.command, limit))
         else:
             self.env.target = None
             self.env.command = self.command if controller.told_speed and not controller.steers else 0.0
