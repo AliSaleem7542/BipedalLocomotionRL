@@ -1,39 +1,110 @@
 """Can the robot physically get up? A search over motor targets, without learning.
 
-    python scripts/get_up_search.py back|front|side [max torque] [seconds]
+    python scripts/get_up_search.py --ways 1
+    python scripts/get_up_search.py --ways 24 --processes 4 --save configs/get_up_ways.npz
 
-Cross-entropy method on 7 joint targets, 0.32 s each, for the flexible robot. A found way
-up proves that it is possible; finding none is only evidence. No policy uses its movements.
+Each way starts from another random lying position (as in stages/get_up.yaml). The
+cross-entropy method chooses 7 sets of joint targets, 0.32 s each. A way found proves that
+getting up is possible; finding none is only evidence. No policy ever sees or copies these
+movements: the saved file only holds positions along them, where training may start.
 """
-import sys,time,numpy as np,mujoco
-from bipedal_rl.robot import Biped
-side = sys.argv[1]; torque = float(sys.argv[2]) if len(sys.argv) > 2 else 0.4; limit = float(sys.argv[3]) if len(sys.argv) > 3 else 80.0; from bipedal_rl.robot import load_config; r=Biped(load_config(flexible=True)); m,d=r.model,r.data
-m.actuator_forcerange[:]=[-torque,torque]
-r.reset()
-ang={'back':(0,-90),'front':(0,90),'side':(90,0)}[side]
-r.reset(lift=.12,roll=np.radians(ang[0]),pitch=np.radians(ang[1]))
-r.data.qpos[2]=.12; mujoco.mj_forward(m,d)
-for _ in range(75): r.step()
-q0,v0=d.qpos.copy(),d.qvel.copy(); print(side,'start tilt',round(np.degrees(r.tilt)),'height',round(r.torso_height,3),flush=True)
-sym=side!='side'; K=7; n=3 if sym else 6; lo,hi=r.joint_low,r.joint_high; rng=np.random.default_rng(0)
-def run(x,full=False):
-    mujoco.mj_resetData(m,d); d.qpos[:]=q0; d.qvel[:]=v0; mujoco.mj_forward(m,d); X=np.clip(x.reshape(K,n),-1,1); best=0;s=0
-    for k in range(K+4):
-        t=(np.tile(X[k],2) if sym else X[k]) if k<K else None
-        r.set_targets(lo+(t+1)/2*(hi-lo) if t is not None else r.nominal)
-        for _ in range(4):
-            r.step(substeps=20)   # 0.08 s
-        u=np.cos(r.tilt); h=r.torso_height/r.nominal_height; best=max(best,u+h); 
-        if k>=K+2: s+=(u+h)/2
-    ok=np.degrees(r.tilt)<15 and r.torso_height>.85*r.nominal_height and not r.body_touches_floor()
-    return s+.3*best+2*ok,ok
-top=(-9,None,False);wins=0;T=time.time()
-for restart in range(6):
-    mu=np.zeros(K*n);sd=np.ones(K*n)*.8
-    for it in range(40):
-        P=mu+sd*rng.normal(size=(80,K*n)); R=[run(p) for p in P]; f=np.array([a for a,_ in R]); e=np.argsort(-f)[:12]
-        mu=.2*mu+.8*P[e].mean(0); sd=.2*sd+.8*P[e].std(0)+.02
-        if f[e[0]]>top[0]: top=(f[e[0]],P[e[0]],R[e[0]][1])
-        if time.time()-T>limit : break
-    if top[2] or time.time()-T>limit: break
-run(top[1]); print(side,'torque limit',torque,'stood up:',bool(top[2]),'| best end: tilt',round(np.degrees(r.tilt)),'height share',round(r.torso_height/r.nominal_height,2),'restarts',restart+1,'seconds',round(time.time()-T),flush=True)
+import argparse
+import time
+from multiprocessing import get_context
+
+import mujoco
+import numpy as np
+
+from bipedal_rl.envs import BipedEnv
+from bipedal_rl.envs.biped_env import UP_HEIGHT, UP_TILT
+from bipedal_rl.robot import load_config
+
+SETS, HOLD, REST = 7, 16, 4            # target sets, control periods each, sets of standing after them
+POPULATION, ELITE, ROUNDS, RESTARTS = 80, 12, 40, 3
+
+
+def search(seed, limit=150.0):
+    """Positions, velocities and seconds before standing, every 20 ms; or None."""
+    env = BipedEnv("get_up", robot_config=load_config(flexible=True))
+    env.reset(seed=seed)
+    robot, rng = env.robot, np.random.default_rng(seed)
+    model, data, n = robot.model, robot.data, robot.num_joints
+    start, middle = (data.qpos.copy(), data.qvel.copy()), (robot.joint_low + robot.joint_high) / 2
+    half = (robot.joint_high - robot.joint_low) / 2
+
+    def is_up():
+        return (robot.tilt < UP_TILT and robot.torso_height > UP_HEIGHT * robot.nominal_height
+                and not robot.body_touches_floor())
+
+    def play(x, record=None):
+        mujoco.mj_resetData(model, data)
+        data.qpos[:], data.qvel[:] = start
+        mujoco.mj_forward(model, data)
+        best = late = 0.0
+        for k in range(SETS + REST):
+            robot.set_targets(middle + half * np.clip(x[k], -1, 1) if k < SETS else robot.nominal)
+            for i in range(HOLD if record is not None else 4):
+                if record is not None:
+                    record.append((data.qpos.copy(), data.qvel.copy(), is_up()))
+                robot.step(robot.substeps if record is not None else robot.substeps * HOLD // 4)
+            score = np.cos(robot.tilt) + robot.torso_height / robot.nominal_height
+            best = max(best, score)
+            late += score / 2 if k >= SETS + REST - 2 else 0
+        return late + 0.3 * best + 2 * is_up(), is_up()
+
+    began = time.time()
+    for _ in range(RESTARTS):
+        mean, spread, found = np.zeros((SETS, n)), np.full((SETS, n), 0.8), None
+        for round_ in range(ROUNDS):
+            tries = mean + spread * rng.normal(size=(POPULATION, SETS, n))
+            scores = [play(x) for x in tries]
+            order = np.argsort([-s for s, _ in scores])[:ELITE]
+            mean = 0.2 * mean + 0.8 * tries[order].mean(axis=0)
+            spread = 0.2 * spread + 0.8 * tries[order].std(axis=0) + 0.02
+            if all(ok for _, ok in (scores[i] for i in order)):      # not just one lucky try
+                found = tries[order[0]]
+                break
+            if time.time() - began > limit:
+                return None
+        if found is not None:
+            record = []
+            play(found, record)
+            up = np.array([u for *_, u in record])
+            if not up[-1]:
+                continue
+            stands = len(up) - np.argmin(up[::-1]) if not up.all() else 0
+            to_go = (stands - np.arange(len(up))) * env.dt
+            keep = to_go >= 0
+            return (np.array([q for q, *_ in record])[keep], np.array([v for _, v, _ in record])[keep],
+                    to_go[keep])
+    return None
+
+
+def _job(seed):
+    result = search(seed)
+    return seed, result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--ways", type=int, default=1, help="lying positions to try")
+    parser.add_argument("--first-seed", type=int, default=400_000)
+    parser.add_argument("--processes", type=int, default=1)
+    parser.add_argument("--save")
+    args = parser.parse_args()
+    found = []
+    with get_context("spawn").Pool(args.processes) as pool:
+        for seed, result in pool.imap(_job, range(args.first_seed, args.first_seed + args.ways)):
+            print(f"start {seed}: " + (f"stands after {result[2][0]:.1f} s" if result else "no way found"), flush=True)
+            if result:
+                found.append(result)
+    print(f"{len(found)} of {args.ways} found")
+    if args.save and found:
+        np.savez_compressed(args.save, qpos=np.concatenate([q for q, _, _ in found]).astype(np.float32),
+                            qvel=np.concatenate([v for _, v, _ in found]).astype(np.float32),
+                            to_go=np.concatenate([t for *_, t in found]).astype(np.float32),
+                            way=np.concatenate([np.full(len(t), i) for i, (*_, t) in enumerate(found)]))
+
+
+if __name__ == "__main__":
+    main()

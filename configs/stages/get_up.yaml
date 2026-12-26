@@ -7,23 +7,31 @@ end_on_fall: false
 start: {fallen: 1.0}
 action_scale: {hip_pitch: 1.9, knee: 2.1, ankle: 1.6}   # reaches the whole range of every joint
 reward:
+  tolerance: {still: 6.0}   # with 1.0, the noise of learning alone took away 98% of the standing reward
   weights: {rise: 1.0, raise_body: 2.0, standing: 4.0, action_change: -0.02, torque: -0.1, energy: -0.02,
             alive: 0.0, upright: 0.0, height: 0.0, tilt_rate: 0.0, forward_velocity: 0.0,
             lateral_velocity: 0.0, yaw_rate: 0.0, foot_slip: 0.0, joint_limit: 0.0}
-# Training goes from leaning, to falling, to lying, each level once the last one works
-# (since the second trial; the first trained on lying and leaning starts mixed).
+# Since the third trial, training works backwards: it starts at positions along ways up that
+# a search found, first near their end, then earlier and earlier, at last lying anywhere.
+# Only these starting positions come from the search. The policy is never shown or paid for
+# the movements in between. (Trial 1 mixed lying and leaning starts; trial 2 leaned further
+# and further. Their settings are in their run folders.)
 curriculum:
   min_stood: 0.6
   levels:
-    - reset_noise: {joint_pos: 0.3, joint_vel: 0.5, tilt: 20.0, velocity: 0.05}
-      start: {fallen: 0.0}
-    - reset_noise: {joint_pos: 0.6, joint_vel: 0.5, tilt: 35.0, velocity: 0.05}
-      start: {fallen: 0.0}
-    - reset_noise: {joint_pos: 1.0, joint_vel: 0.5, tilt: 45.0, velocity: 0.05}
-      start: {fallen: 0.0, fall_time: [0.0, 0.15]}
-    - reset_noise: {joint_pos: 1.5, joint_vel: 0.5, tilt: 55.0, velocity: 0.05}
-      start: {fallen: 0.0, fall_time: [0.0, 0.4]}
-    - reset_noise: {joint_pos: 1.5, joint_vel: 0.5, tilt: 60.0, velocity: 0.05}
-      start: {fallen: 0.5, fall_time: [0.0, 1.0]}
-    - reset_noise: {joint_pos: 1.5, joint_vel: 0.5, tilt: 60.0, velocity: 0.05}
-      start: {fallen: 0.85, fall_time: [0.0, 1.0]}
+    - start: {ways: get_up_ways.npz, fallen: 0.0, to_go: 0.6}
+      reset_noise: &small {joint_pos: 0.05, joint_vel: 0.3, tilt: 0.0, velocity: 0.05}
+    - start: {ways: get_up_ways.npz, fallen: 0.0, to_go: 0.9}
+      reset_noise: *small
+    - start: {ways: get_up_ways.npz, fallen: 0.0, to_go: 1.2}
+      reset_noise: *small
+    - start: {ways: get_up_ways.npz, fallen: 0.0, to_go: 1.5}
+      reset_noise: *small
+    - start: {ways: get_up_ways.npz, fallen: 0.0, to_go: 1.9}
+      reset_noise: *small
+    - start: {ways: get_up_ways.npz, fallen: 0.0, to_go: 2.6}
+      reset_noise: *small
+    - start: {ways: get_up_ways.npz, fallen: 0.3, to_go: 2.6}
+      reset_noise: *small
+    - start: {ways: get_up_ways.npz, fallen: 0.7, to_go: 2.6}
+      reset_noise: *small

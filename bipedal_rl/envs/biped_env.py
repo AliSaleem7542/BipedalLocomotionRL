@@ -18,13 +18,14 @@ Global position and heading are deliberately absent.
 
 terminated: the robot fell (see terminations.py). truncated: time ran out.
 """
+import functools
 import math
 
 import gymnasium as gym
 import numpy as np
 
 from ..robot import Biped, load_config
-from .config import load_stage, merge
+from .config import CONFIG_DIR, load_stage, merge
 from .rewards import StepState, reward_terms, weighted_reward
 from .terminations import fall_reason
 
@@ -33,6 +34,12 @@ from .terminations import fall_reason
 UP_TILT, UP_HEIGHT = math.radians(20), 0.85   # at most this lean, at least this share of the height
 MIN_SUPPORT_TIME = 0.06   # s on one foot before it counts as a phase, not contact flicker
 LEVEL_SETTINGS = {"command", "push", "reset_noise", "target", "start"}   # what a curriculum level may change
+
+
+@functools.cache
+def load_ways(name):
+    with np.load(CONFIG_DIR / name) as file:
+        return dict(file)
 
 
 class BipedEnv(gym.Env):
@@ -106,6 +113,8 @@ class BipedEnv(gym.Env):
 
         if self.cfg["start"]["fallen"] and rng.random() < self.cfg["start"]["fallen"]:
             self._lie_down()
+        elif self.cfg["start"]["ways"]:
+            self._start_on_a_way_up()
         elif not self.cfg["end_on_fall"]:
             robot.lift_out_of_floor()
             hold = rng.uniform(*self.cfg["start"]["fall_time"])
@@ -207,6 +216,23 @@ class BipedEnv(gym.Env):
             if fall_reason(robot) not in (None, "invalid_state"):
                 return
         raise RuntimeError("the robot does not lie down")   # practically impossible
+
+    def _start_on_a_way_up(self):
+        """At a random moment of a random way up, half of them seen in a mirror."""
+        ways, robot, rng = load_ways(self.cfg["start"]["ways"]), self.robot, self.np_random
+        n, noise = robot.num_joints, self.cfg["reset_noise"]
+        way = rng.choice(ways["way"].max() + 1)
+        moments = np.flatnonzero((ways["way"] == way) & (ways["to_go"] <= self.cfg["start"]["to_go"]))
+        i = rng.choice(moments)
+        q, v = ways["qpos"][i].astype(float), ways["qvel"][i].astype(float)
+        if rng.random() < 0.5:
+            q[[1, 4, 6]] *= -1                              # y, and the turns about x and z
+            v[[1, 3, 5]] *= -1
+            q[7:], v[6:] = np.roll(q[7:], n // 2), np.roll(v[6:], n // 2)
+        q[7:] += rng.uniform(-1, 1, n) * noise["joint_pos"]
+        v[6:] += rng.uniform(-1, 1, n) * noise["joint_vel"]
+        v[:2] += rng.uniform(-1, 1, 2) * noise["velocity"]
+        robot.set_state(q, v)
 
     def _lying_on(self):
         """back, front, left, right, head, or None if the robot is not down."""

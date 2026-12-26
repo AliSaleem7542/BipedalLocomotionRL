@@ -1083,6 +1083,21 @@ Before training, the converted policy stands at the end of 82/47/20/10/5/2% of t
 
 **What could work.** The search (`scripts/get_up_search.py`) gives a way up from back, front and side. Put at moments along these ways (3.5 s long), the balancing policy finishes by itself from about the last 1.3 s on (checked every 0.24 s, one way per side), also from leans of 55 to 75 degrees with the body half raised. The usual method for such tasks is to start training near the end of a way up and move the start back towards lying as it succeeds. The policy would still learn all its movements from the reward; only the *starting positions* would come from the search, which a report must say. Not tried yet.
 
+### 8.13 Third get-up trial, set up before training
+
+`get_up_trial3_500k`: 500,000 steps, seed 0, from the balancing policy as in trial 2. Changes:
+
+1. **Working backwards.** `scripts/get_up_search.py` looked for ways up from 28 random lying positions and found 7, each about 2.5 s long (`configs/get_up_ways.npz`; mirrored: 14). Training starts at random moments of these: at most 0.6, 0.9, 1.2, 1.5, 1.9, then 2.6 s before standing (levels 1 to 6), then 30% and 70% of the starts lying anywhere (levels 7, 8). It moves up when 60% stand at the end, checked every 16,384 steps.
+2. **The standing reward tolerates the noise of learning** (`still` 6 rad/s instead of 1): a standing robot kept 2% of that factor before, 70% now.
+
+**Only the starting positions come from the search.** The policy is not shown the movements and is not paid for following them. Results must say this.
+
+The starting policy without noise stands at the end of 58/37/30/25/15/12/12/5% of the starts of levels 1 to 8 (60 each).
+
+**Targets**: as in 8.8 (80% of 300 lying starts; 60% from each side; 80% still standing 5 s after the hand-over). **Sign of progress:** at least 60% on level 4, and any lying starts at all. If none of 300 lying starts succeed, getting up is stopped here.
+
+The search with 5 processes at once caused 21 short throttling events (counter 47 to 68); from now on at most 3.
+
 ---
 
 ## 9. Milestones and tests

@@ -68,6 +68,16 @@ class Biped:
         self.data.qpos[self._root_z] += lift - self.lowest_foot_point()
         mujoco.mj_forward(self.model, self.data)
 
+    def set_state(self, qpos, qvel):
+        """Any position and velocity; the motors hold the joint angles. Not for planar mode."""
+        mujoco.mj_resetData(self.model, self.data)
+        self.data.qpos[:self._qpos.max() + 1] = qpos
+        self.data.qpos[self._qpos] = np.clip(self.data.qpos[self._qpos], self.joint_low, self.joint_high)
+        self.data.qvel[:self._qvel.max() + 1] = qvel
+        self.set_targets(self.joint_pos)
+        mujoco.mj_forward(self.model, self.data)
+        self.lift_out_of_floor()
+
     def overlaps_itself(self):
         """True if a leg is inside the body or inside its own foot."""
         contact = self.data.contact

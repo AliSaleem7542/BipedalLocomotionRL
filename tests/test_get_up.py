@@ -5,7 +5,9 @@ import torch
 from stable_baselines3 import PPO
 
 from bipedal_rl.envs import BipedEnv
+from bipedal_rl.envs.biped_env import load_ways
 from bipedal_rl.envs.terminations import fall_reason
+from bipedal_rl.evaluation.mirror import mirror_observations
 from bipedal_rl.robot import Biped, load_config
 from bipedal_rl.training.train import with_action_scale
 
@@ -78,7 +80,7 @@ def test_actions_reach_every_joint_limit(env):
     assert (robot.nominal - env._action_scale <= robot.joint_low + 1e-9).all()
 
 
-@pytest.mark.parametrize("level", range(6))
+@pytest.mark.parametrize("level", range(8))
 def test_no_level_starts_with_parts_inside_each_other(level):
     env = BipedEnv("get_up", robot_config=load_config(flexible=True))
     env.set_level(env.cfg["curriculum"]["levels"][level])
@@ -88,6 +90,40 @@ def test_no_level_starts_with_parts_inside_each_other(level):
         # An impact may press parts together for a moment, but nothing starts inside another.
         assert env.robot.data.contact.dist.min(initial=0) > -0.012
         assert np.abs(env.robot.data.qvel[:3]).max() < 3
+
+
+def test_starts_on_a_way_up_go_from_standing_back_to_lying():
+    ways = load_ways("get_up_ways.npz")
+    assert ways["way"].max() + 1 >= 5
+    env = BipedEnv("get_up", robot_config=load_config(flexible=True))
+    for way in range(ways["way"].max() + 1):
+        q, v = ways["qpos"][ways["way"] == way], ways["qvel"][ways["way"] == way]
+        env.reset(seed=0)
+        env.robot.set_state(q[-1], v[-1])
+        assert env.robot.tilt < np.radians(25) and env.robot.torso_height > 0.8 * env.robot.nominal_height
+        env.robot.set_state(q[0], v[0])
+        assert fall_reason(env.robot) is not None
+
+
+def test_the_mirrored_start_is_the_mirror_image(monkeypatch):
+    env = BipedEnv("get_up", robot_config=load_config(flexible=True))
+    level = env.cfg["curriculum"]["levels"][5]
+    env.set_level(level | {"reset_noise": {k: 0.0 for k in level["reset_noise"]}})
+
+    class Fixed:                                     # the same moment, with and without the mirror
+        def __init__(self, mirrored): self.mirrored = mirrored
+        def choice(self, options): return 0 if isinstance(options, np.integer) else options[len(options) // 3]
+        def random(self): return 0.0 if self.mirrored else 1.0
+        def uniform(self, low, high, size): return np.zeros(size)
+    seen = []
+    for mirrored in (False, True):
+        env.reset(seed=0)
+        env._np_random = Fixed(mirrored)
+        env._start_on_a_way_up()
+        env._action[:] = 0
+        env._contact = env._foot_contact()
+        seen.append(np.append(env._observe(), [0, 1]))
+    np.testing.assert_allclose(mirror_observations(seen[0][None])[0], seen[1], atol=2e-3)
 
 
 def test_a_policy_keeps_its_behaviour_with_another_action_scale():
