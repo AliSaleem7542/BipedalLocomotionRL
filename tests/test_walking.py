@@ -153,7 +153,7 @@ def test_curriculum_moves_up_only_when_mastered_and_survives_resuming(warm, monk
 
     good = {"steps_per_10s": 20.0, "alternation": 0.9, "speed_ratio": 0.9, "walk_speed": 0.1}
     monkeypatch.setattr(callbacks, "summarize_gait", lambda results: good)
-    monkeypatch.setattr(callbacks, "summarize", lambda results: {
+    monkeypatch.setattr(callbacks, "summarize", lambda results: {"reached": 0.0,
         "episodes": 2, "survival": 1.0, "seconds": 10.0, "reward": 1.0, "speed": 0.1, "command": 0.1})
     train(folder, config, 2560, resume=True)
     with (folder / "curriculum.csv").open(newline="") as f:

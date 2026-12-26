@@ -58,6 +58,19 @@ def measure_action_std(model, make_env, episodes=10, first_seed=39_000) -> float
     return float(distribution.distribution.stddev.mean())
 
 
+def with_new_inputs(weights: dict, wanted: dict) -> dict:
+    """Weights for networks that get extra inputs at the end of the observation. The
+    new inputs start with zero weight, so at first the policy acts exactly as before."""
+    result = dict(weights)
+    for name in ("mlp_extractor.policy_net.0.weight", "mlp_extractor.value_net.0.weight"):
+        old = weights[name]
+        extra = wanted[name].shape[1] - old.shape[1]
+        if extra < 0:
+            raise ValueError("the starting policy has more inputs than this stage")
+        result[name] = torch.cat([old, torch.zeros(old.shape[0], extra)], dim=1)
+    return result
+
+
 def start_from(model: PPO, config: dict):
     """Copy another run's networks into a new model, with a fresh optimiser."""
     path = runs.ROOT / config["init"]["checkpoint"]
@@ -66,7 +79,7 @@ def start_from(model: PPO, config: dict):
     source = PPO.load(path, device="cpu")
     if source.use_sde != model.use_sde:
         raise ValueError("the starting policy uses the other exploration method; check --sde")
-    model.policy.load_state_dict(source.policy.state_dict())
+    model.policy.load_state_dict(with_new_inputs(source.policy.state_dict(), model.policy.state_dict()))
     target = config["ppo"]["initial_action_std"]
     if target:
         # Training has made the noise too small to try anything new. It is

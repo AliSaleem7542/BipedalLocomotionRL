@@ -99,7 +99,7 @@ def run_episodes(make_env, controller, episodes, first_seed=TEST_SEED, batch=10,
                     recorder.observe(env, info)
                 if terminated or truncated:
                     record |= {"survived": truncated, "fall_reason": info["fall_reason"],
-                               "pushes": info["pushes"], "seconds": record["steps"] * env.dt}
+                               "pushes": info["pushes"], "reached": info["reached"], "seconds": record["steps"] * env.dt}
                     record["speed"] = record["distance"] / record["seconds"]
                     if recorder and recorder.time:
                         record |= recorder.result()
@@ -117,7 +117,7 @@ def summarize(results) -> dict:
     # Every push is recovered except the last one before a fall.
     failed = sum(not r["survived"] and r["pushes"] > 0 for r in results)
     return {"episodes": len(results), "recovery": 1 - failed / pushes if pushes else float("nan"), "survival": mean("survived"), "seconds": mean("seconds"),
-            "reward": mean("reward"), "speed": mean("speed"), "command": mean("command"),
+            "reward": mean("reward"), "reached": float(np.mean([r.get("reached", 0) for r in results])), "speed": mean("speed"), "command": mean("command"),
             "falls": dict(Counter(r["fall_reason"] for r in results if r["fall_reason"]))}
 
 

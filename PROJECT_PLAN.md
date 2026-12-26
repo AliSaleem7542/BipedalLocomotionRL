@@ -939,6 +939,21 @@ The present policy knows only a forward speed and cannot sense its direction, so
 
 It would also address the known weakness that the robot does not keep its direction.
 
+### 8.4 First steering trial, set up before training
+
+`steer_trial1_500k`: stage `steer`, 500,000 steps, seed 0, from trial 5's best checkpoint (sha256 `c565ae78f4d8`), settings `configs/ppo_walk.yaml`, evaluation every 100,000 steps.
+
+- **The policy** gets sine and cosine of the angle to the target point. In training, points lie 0.5 to 1 m away; reaching one (10 cm) gives a new one. Nothing outside the network turns the robot.
+- **Reward:** that of `first_steps`, with `heading_drift` (-4) now measured against the point, `facing` (1 per second when facing it, 0 when facing away) and `reached` (5 per point). The rewarded speed halves when facing away, so that the robot can turn on a small radius.
+- **Levels:** points within 30, 75 and 180 degrees of straight ahead. Promotion also needs 0.7 points per 10 s. The best checkpoint is the one that reaches most points on the last level.
+
+**Targets** (`point_test.py`, unseen episodes, no noise, best checkpoint):
+
+1. At least 80% of 200 points in all directions reached at 0.10 m/s, without falling within 30 s.
+2. Straight ahead for 20 s at 0.10 m/s: survival and alternation at least 80%, turn at most 20 degrees.
+
+Also reported: success by direction, 0.15 and 0.20 m/s, pushes, the balance task, and the starting policy on the same trials.
+
 ---
 
 ## 9. Milestones and tests

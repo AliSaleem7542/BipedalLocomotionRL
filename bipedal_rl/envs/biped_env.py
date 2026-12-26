@@ -3,7 +3,8 @@
 Action: Box(-1, 1, (n,)), n = 6 or 8 joints in `robot.joint_names` order.
     joint target = nominal angle + action_scale * action; motors track it for 20 ms.
 
-Observation: Box(-clip, clip, (12 + 3n,)), float32, scaled by fixed constants:
+Observation: Box(-clip, clip, (12 + 3n,)), float32, scaled by fixed constants;
+14 + 3n with observation.target:
     commanded forward speed           1
     gravity direction (torso frame)   3
     torso linear velocity             3
@@ -12,6 +13,7 @@ Observation: Box(-clip, clip, (12 + 3n,)), float32, scaled by fixed constants:
     joint velocities                  n
     previous action                   n
     foot contacts (left, right)       2
+    direction to the target point     2   (sine, cosine), only with observation.target
 Global position and heading are deliberately absent.
 
 terminated: the robot fell (see terminations.py). truncated: time ran out.
@@ -28,7 +30,7 @@ from .terminations import fall_reason
 
 
 MIN_SUPPORT_TIME = 0.06   # s on one foot before it counts as a phase, not contact flicker
-LEVEL_SETTINGS = {"command", "push", "reset_noise"}   # what a curriculum level may change
+LEVEL_SETTINGS = {"command", "push", "reset_noise", "target"}   # what a curriculum level may change
 
 
 class BipedEnv(gym.Env):
@@ -59,7 +61,8 @@ class BipedEnv(gym.Env):
         self._obs_scale = np.concatenate([
             [scale["command"]], np.ones(3), np.full(3, scale["linear_velocity"]),
             np.full(3, scale["angular_velocity"]), np.ones(n),
-            np.full(n, scale["joint_velocity"]), np.ones(n), np.ones(2)])
+            np.full(n, scale["joint_velocity"]), np.ones(n), np.ones(2),
+            np.ones(2 if obs["target"] else 0)])
         self.observation_space = gym.spaces.Box(
             -obs["clip"], obs["clip"], (len(self._obs_scale),), np.float32)
         self.action_space = gym.spaces.Box(-1.0, 1.0, (n,), np.float32)
@@ -80,7 +83,8 @@ class BipedEnv(gym.Env):
     # -- Gymnasium API ------------------------------------------------------
     def reset(self, *, seed=None, options=None):
         """Options: {"command": speed} fixes the commanded speed;
-        {"push": {"force": (x, y), "time": s}} replaces random pushes by one push.
+        {"push": {"force": (x, y), "time": s}} replaces random pushes by one push;
+        {"target": (x, y)} replaces random target points by this one (see go_to).
         """
         super().reset(seed=seed)
         self.cfg = self._next_cfg
@@ -105,7 +109,13 @@ class BipedEnv(gym.Env):
         self._contact = self._foot_contact()
         self._support_time = 0.0
         self._start_heading = robot.heading
-        self._deviation = 0.0       # rad from the starting direction, unsigned
+        self.target, self._single_target = None, "target" in options
+        self._reached = 0           # target points so far
+        if self._single_target:
+            self.target = np.array(options["target"], dtype=float)
+        elif self.cfg["observation"]["target"] and self.command > 0:
+            self._new_target()
+        self._deviation = self._direction_deviation()
         self._support_foot = None   # last foot the robot stood on alone
         self._alternating = False
         self._push_end = None
@@ -137,6 +147,7 @@ class BipedEnv(gym.Env):
         truncated = not terminated and self._steps >= self.max_steps
         self._running = not (terminated or truncated)
         info = {"command": self.command, "fall_reason": reason, "pushes": self._pushes}
+        arrived = reason is None and self._arrived()
         reward_cfg = self.cfg["reward"]
 
         if reason == "invalid_state":
@@ -149,15 +160,60 @@ class BipedEnv(gym.Env):
             self._support_time = self._support_time + self.dt if same else 0.0
             self._contact = contact
             self._update_support(contact)
-            state = self._step_state(previous, terminated)
+            state = self._step_state(previous, terminated, arrived)
+            if arrived:
+                self._next_target()
             terms = reward_terms(state, reward_cfg["tolerance"])
             self._obs = self._observe()
             info["velocity"] = float(state.velocity[0])
             info["power"] = state.mean_power
             info["foot_contact"] = contact
+        info["reached"] = self._reached
         parts = weighted_reward(terms, reward_cfg["weights"], self.dt)
         info["reward_terms"] = parts
         return self._obs.copy(), sum(parts.values()), terminated, truncated, info
+
+    # -- target points ------------------------------------------------------
+    def go_to(self, point, speed):
+        """Walk to a point of the floor (x, y) and stand there. Used by the simulator."""
+        self.target, self._single_target = np.array(point, dtype=float), True
+        self.command = float(speed)
+        self._deviation = self._direction_deviation()
+
+    @property
+    def direction_error(self):
+        """Angle (rad) from where the robot faces to the target; positive to its left."""
+        if self.target is None:
+            return 0.0
+        dx, dy = self.target - self.robot.torso_pos[:2]
+        return math.remainder(math.atan2(dy, dx) - self.robot.heading, 2 * math.pi)
+
+    def _direction_deviation(self):
+        """Unsigned angle to the wanted direction: the target's, else the starting one."""
+        if self.target is not None:
+            return abs(self.direction_error)
+        return abs(math.remainder(self.robot.heading - self._start_heading, 2 * math.pi))
+
+    def _new_target(self):
+        rule, rng = self.cfg["target"], self.np_random
+        distance, limit = rng.uniform(*rule["distance"]), math.radians(rule["angle"])
+        direction = self.robot.heading + rng.uniform(-limit, limit)
+        self.target = self.robot.torso_pos[:2] + distance * np.array(
+            [math.cos(direction), math.sin(direction)])
+
+    def _arrived(self):
+        return (self.target is not None and
+                np.hypot(*(self.target - self.robot.torso_pos[:2])) < self.cfg["target"]["reached"])
+
+    def _next_target(self):
+        """A new random point, or after a single one: stop and stand."""
+        self._reached += 1
+        if self._single_target:
+            self.target, self.command = None, 0.0
+            self._start_heading = self.robot.heading
+        else:
+            self._new_target()
+        self._deviation = self._direction_deviation()
 
     # -- internals ----------------------------------------------------------
     def _foot_contact(self):
@@ -179,21 +235,29 @@ class BipedEnv(gym.Env):
         linear, angular = robot.torso_velocity
         raw = np.concatenate([
             [self.command], robot.gravity_dir, linear, angular,
-            robot.joint_pos - robot.nominal, robot.joint_vel, self._action, self._contact])
+            robot.joint_pos - robot.nominal, robot.joint_vel, self._action, self._contact,
+            self._target_observation()])
         clip = self.cfg["observation"]["clip"]
         return np.clip(raw * self._obs_scale, -clip, clip).astype(np.float32)
 
-    def _step_state(self, previous_action, fallen):
+    def _target_observation(self):
+        if not self.cfg["observation"]["target"]:
+            return []
+        return [math.sin(self.direction_error), math.cos(self.direction_error)]
+
+    def _step_state(self, previous_action, fallen, reached):
         robot, q = self.robot, self.robot.joint_pos
-        turned = robot.heading - self._start_heading
-        deviation = abs(math.remainder(turned, 2 * math.pi))
+        deviation, error = self._direction_deviation(), self.direction_error
         drift, self._deviation = (deviation - self._deviation) / self.dt, deviation
         excess = np.maximum(q - self._soft_high, 0) + np.maximum(self._soft_low - q, 0)
         return StepState(
-            command=self.command,
+            # Slower in turns, so that points beside the robot are not circled.
+            command=self.command * (1 - self.cfg["target"]["slowdown"] * (1 - math.cos(error)) / 2),
             velocity=robot.heading_velocity,
             angular_velocity=robot.torso_velocity[1],
             heading_drift=drift,
+            direction_error=error,
+            reached=reached,
             gravity_dir=robot.gravity_dir,
             height_error=robot.torso_height - robot.nominal_height,
             capture_offset=robot.capture_offset(),

@@ -50,7 +50,9 @@ def push_test(config, controllers, forces, starts, directions=range(len(DIRECTIO
     from ..envs import BipedEnv
 
     trials = push_trials(forces, starts, directions)
-    settings = merge(load_stage("stand"), {"episode_seconds": PUSH_TIME + 4.0})
+    settings = merge(load_stage("stand"), {
+        "episode_seconds": PUSH_TIME + 4.0, "observation": config["env"]["observation"],
+        "target": {"distance": [100.0, 100.0], "angle": 0.0}})   # if used: straight ahead
 
     def options(i):
         force, direction, _ = trials[i]

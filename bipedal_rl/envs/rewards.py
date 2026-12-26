@@ -7,6 +7,7 @@ weights. No term refers to a reference motion or to time-dependent joint angles.
     balance            alive, height, tilt_rate, capture_point
     forward velocity   forward_velocity, progress, speed_match,
                        lateral_velocity, yaw_rate, heading_drift
+    steering           heading_drift, facing, reached
     stepping           single_support, foot_slip
     energy usage       energy, torque
     control quality    action_change, joint_limit
@@ -21,10 +22,10 @@ import numpy as np
 @dataclass
 class StepState:
     """Everything the reward may depend on."""
-    command: float                # commanded forward speed, m/s
+    command: float                # wanted forward speed, m/s
     velocity: np.ndarray          # (forward, left) speed, m/s
     angular_velocity: np.ndarray  # torso frame, rad/s
-    heading_drift: float          # rad/s, growth of the angle to the starting direction
+    heading_drift: float          # rad/s, growth of the angle to the wanted direction
     gravity_dir: np.ndarray       # unit vector, torso frame
     height_error: float           # torso height minus nominal, m
     capture_offset: float         # m, see Biped.capture_offset
@@ -38,6 +39,8 @@ class StepState:
     previous_action: np.ndarray
     joint_limit_excess: float     # rad beyond the soft limits, summed
     fallen: bool
+    direction_error: float = 0.0  # rad, signed angle to the target point; 0 without one
+    reached: bool = False         # a target point was reached in this step
 
 
 def _closeness(error: float, tolerance: float) -> float:
@@ -70,10 +73,14 @@ def reward_terms(s: StepState, tolerance: dict) -> dict[str, float]:
                         if s.command > 0 else 0.0),
         "lateral_velocity": s.velocity[1] ** 2,
         "yaw_rate": wz * wz,
-        # Positive while turning away from the starting direction, negative while
-        # turning back, so an episode costs exactly its final deviation. Paying as
-        # it happens matters: the policy senses turning, but not its direction.
+        # Positive while turning away from the wanted direction (that of the target
+        # point, else the starting direction), negative while turning towards it, so
+        # an episode costs exactly its change of deviation. Paying as it happens
+        # matters: without a target the policy senses turning, but not its direction.
         "heading_drift": s.heading_drift,
+        # 1 when facing the target point, 0 when facing away from it.
+        "facing": (1 + math.cos(s.direction_error)) / 2 if s.command > 0 else 0.0,
+        "reached": float(s.reached),
         # Stepping only pays when asked to walk, for short phases, and with the
         # other foot than last time, so the robot cannot collect it by balancing
         # on one leg or tapping one foot. When and how to step is not specified.
@@ -89,6 +96,7 @@ def reward_terms(s: StepState, tolerance: dict) -> dict[str, float]:
 
 
 def weighted_reward(terms: dict[str, float], weights: dict, dt: float) -> dict[str, float]:
-    """Contribution of each term. Rates are multiplied by dt; a fall is paid once."""
-    return {name: float(value * weights[name] * (1.0 if name == "fall" else dt))
+    """Contribution of each term. Rates are multiplied by dt; a fall and a reached point
+    are paid once."""
+    return {name: float(value * weights[name] * (1.0 if name in ("fall", "reached") else dt))
             for name, value in terms.items()}

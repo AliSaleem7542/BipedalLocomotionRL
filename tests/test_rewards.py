@@ -97,7 +97,7 @@ def test_every_stage_weights_every_term_with_the_right_sign(stage):
     weights = load_stage(stage)["reward"]["weights"]
     assert set(weights) == set(terms())
     rewards = {"alive", "upright", "height", "forward_velocity", "single_support",
-               "capture_point", "progress", "speed_match"}
+               "capture_point", "progress", "speed_match", "facing", "reached"}
     assert weights.pop("heading_drift") <= 0   # only used for walking
     for name, weight in weights.items():
         assert weight >= 0 if name in rewards else weight < 0, name

@@ -82,7 +82,7 @@ class RunCallback(BaseCallback):
         self.best = -np.inf
         if self.evaluations.path.exists():
             with self.evaluations.path.open(newline="") as f:
-                self.best = max((float(r.get("final_level_reward") or r["reward"])
+                self.best = max((float(r.get(f"final_level_{self.config['env']['curriculum']['select_by']}") or r["reward"])
                                  for r in csv.DictReader(f)), default=-np.inf)
         self.process = psutil.Process()
         self.process.cpu_percent()   # starts the measurement
@@ -208,18 +208,21 @@ class RunCallback(BaseCallback):
         rule, self._judged_level = self.curriculum, self.level
         results = self._run_level(self.level, rule["episodes"], LEVEL_SEED)
         summary = summarize(results) | summarize_gait(results)
+        walked = [r for r in results if r["command"] > 0]
+        reached = 10 * sum(r["reached"] for r in walked) / sum(r["seconds"] for r in walked)
         mastered = bool(summary["survival"] >= rule["min_survival"]
                         and summary["speed_ratio"] >= rule["min_speed_ratio"]
                         and summary["steps_per_10s"] >= rule["min_steps"]
-                        and summary["alternation"] >= rule["min_alternation"])
+                        and summary["alternation"] >= rule["min_alternation"]
+                        and reached >= rule["min_reached"])
         promoted = mastered and self.level + 1 < len(rule["levels"])
         self.level_log.write({"steps": step, "level": self.level + 1, "mastered": mastered,
                               "promoted": promoted} | {k: round(summary[k], 4) for k in (
-                                  "survival", "speed_ratio", "steps_per_10s", "alternation")})
+                                  "survival", "speed_ratio", "steps_per_10s", "alternation")} | {"reached_per_10s": round(reached, 4)})
         self._report(f"LEVEL {self.level + 1}: survival {summary['survival']:.0%}, "
                      f"speed {summary['speed_ratio']:.0%} of command, "
                      f"{summary['steps_per_10s']:.1f} forward steps per 10 s, "
-                     f"{summary['alternation']:.0%} alternating"
+                     f"{summary['alternation']:.0%} alternating, {reached:.2f} points per 10 s"
                      + (f" -> promoted to level {self.level + 2}" if promoted else
                         " -> mastered" if mastered else ""))
         if promoted:
@@ -265,8 +268,9 @@ class RunCallback(BaseCallback):
             # The best checkpoint is the one that does best on the hardest level,
             # which needs every skill, not on the easy fixed task.
             hardest = summarize(self._run_level(-1, self.ppo["eval_episodes"], VALIDATION_SEED))
-            score = hardest["reward"]
-            final = {"final_level_reward": score, "final_level_survival": hardest["survival"]}
+            score = hardest[self.curriculum["select_by"]]
+            final = {"final_level_reward": hardest["reward"], "final_level_survival": hardest["survival"],
+                     "final_level_reached": hardest["reached"]}
         self.evaluations.write({"steps": step} | {
             k: summary[k] for k in ("episodes", "survival", "seconds", "reward", "speed", "command")} | gait | final)
         self.last_eval = step
@@ -277,7 +281,8 @@ class RunCallback(BaseCallback):
               f"episode {summary['seconds']:.2f} s, survival {summary['survival']:.0%}"
               + (f", speed {gait['walk_speed']:+.3f} m/s, {gait['steps_per_10s']:.1f} forward steps "
                  f"per 10 s, {gait['alternation']:.0%} alternating" if gait else "")
-              + (f"; hardest level: reward {score:.2f}, survival {final['final_level_survival']:.0%}"
+              + (f"; hardest level: reward {final['final_level_reward']:.2f}, "
+                 f"survival {final['final_level_survival']:.0%}, {final['final_level_reached']:.2f} points per episode"
                  if final else ""), flush=True)
 
         recovered, rule = self._push_validation(policy_controller(self.model)), self.ppo["push_validation"]

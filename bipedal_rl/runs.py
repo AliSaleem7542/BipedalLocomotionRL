@@ -61,7 +61,10 @@ def load_run(folder: Path) -> dict:
 
 def make_env(config: dict, stage: str | None = None) -> BipedEnv:
     """The run's own environment, or its robot in a different stage."""
-    return BipedEnv(config=load_stage(stage) if stage else config["env"],
+    settings = config["env"]
+    if stage:   # keep the inputs the run's policy was built for
+        settings = merge(load_stage(stage), {"observation": settings["observation"]})
+    return BipedEnv(config=settings,
                     robot_config=config["robot"])
 
 

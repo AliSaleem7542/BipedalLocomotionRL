@@ -1,0 +1,24 @@
+# S3: walk to a point. The policy is told the direction to it (observation.target) and
+# must do all the turning. Rewards as in first_steps.yaml, plus facing and reached;
+# heading_drift now pays for turning towards the point and costs turning away from it.
+# Evaluation uses these settings, with points in every direction.
+episode_seconds: 15.0
+observation: {target: true}
+command:
+  speed: [0.10, 0.10]
+reward:
+  tolerance: {capture: 0.02}
+  weights: {capture_point: 1.0, forward_velocity: 1.0, speed_match: 1.5, upright: 0.5, height: 0.2, single_support: 1.5, foot_slip: -10.0, heading_drift: -4.0, facing: 1.0, reached: 5.0, action_change: -0.01}
+curriculum:
+  min_reached: 0.7
+  select_by: reached      # the actual task; a falling robot reaches fewer points
+  levels:
+    - command: {speed: [0.08, 0.15], stand_probability: 0.15}
+      target: {angle: 30.0}
+      push: {force: [0.5, 1.0]}
+    - command: {speed: [0.08, 0.15], stand_probability: 0.15}
+      target: {angle: 75.0}
+      push: {force: [1.0, 2.0]}
+    - command: {speed: [0.05, 0.20], stand_probability: 0.2}
+      target: {angle: 180.0}
+      push: {force: [1.0, 2.5]}
