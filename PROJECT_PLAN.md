@@ -1,6 +1,6 @@
 # Learning Bipedal Locomotion Through Reinforcement Learning in a 3D Simulation
 
-**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13). The third walks nearly straight with 98% alternating steps up to 0.15 m/s, but lost part of the standing balance (Section 7.15). The fourth meets the walking criteria of Section 9 at 0.20 m/s, but still falls to backward pushes while standing (Section 7.17). The fifth meets every target set, including standing balance, but walks in a half circle at 0.20 m/s (Section 7.19). With the method frozen, all three new seeds learned to walk at 0.10 m/s, but only 1 of 3 meets the walking criteria at 0.20 m/s and none keeps the balance target (Section 7.21).
+**Status:** approved 2026-12-25 with the adjustments below. M0 to M3 complete; M4: all 3 training seeds beat holding still, but only 1 of 3 meets the full pass criterion (Section 7.9). M5 in progress: the first 500k-step trial learned to move forward by stepping, but with an irregular, sliding gait; 3 of 4 pass marks met (Section 7.11). The second trial met all four at 0.10 m/s, but the robot veers left and falls at higher speeds (Section 7.13). The third walks nearly straight with 98% alternating steps up to 0.15 m/s, but lost part of the standing balance (Section 7.15). The fourth meets the walking criteria of Section 9 at 0.20 m/s, but still falls to backward pushes while standing (Section 7.17). The fifth meets every target set, including standing balance, but walks in a half circle at 0.20 m/s (Section 7.19). With the method frozen, all three new seeds learned to walk at 0.10 m/s, but only 1 of 3 meets the walking criteria at 0.20 m/s and none keeps the balance target (Section 7.21). 500k more steps on the hardest level did not change that (Section 7.23).
 **Date:** 2026-12-25
 
 Numbers marked *(est.)* are engineering estimates to be replaced by measurements at the milestone shown. Everything else was measured on this machine or read from the cited source.
@@ -842,6 +842,41 @@ A separate experiment; the result of 7.21 stands. **Question:** did the three se
 - **Supports the explanation:** seeds 1 and 2 improve clearly on level-4 skills (survival at 0.20 m/s, 3 N pushes, balance task). **Speaks against it:** the balance task stays near 69.5%, the score of holding still.
 - **Limits:** there is no control group that trains 500k steps on another level, so a gain could also come from more training in general or from the restarted learning rate. The test episodes have been used once already, but not to choose anything.
 - Every seed is reported; none is repeated or extended.
+
+### 7.23 M5: 500k more steps on level 4, results
+
+Three runs of 507,904 steps (19.7 / 18.9 / 19.5 min including evaluations), one after the other, at up to 57 °C, no pauses or throttling, at most 452 MiB. **Still only seed 2 meets every walking criterion of Section 9: more level-4 training did not make the method repeatable, and it did not bring the balance back.**
+
+Chosen checkpoints (best level-4 validation reward, the rule fixed in advance): seed 0 **step 0**, so its policy is unchanged; seed 1 step 172k; seed 2 step 401k.
+
+| Same test episodes as 7.21 | Seed 0 (unchanged) | Seed 1: before → after | Seed 2: before → after | Seeds that pass |
+|---|---|---|---|---|
+| 0.10 m/s: survival | 100% | 99.5 → 99.5% | 100 → 100% | 3 of 3 |
+| 0.10 m/s: alternation | 89% | 100 → 99% | 91 → 94% | 3 of 3 |
+| 0.10 m/s: turn in 10 s | 5° | 4 → 2° | 3 → 4° | 3 of 3 |
+| 0.15 m/s: survival | 100% | 82 → 90% | 100 → 100% | 3 of 3 |
+| 0.20 m/s: survival, 10 s | 100% | 20 → **0%** | 100 → 100% | 2 of 3 |
+| Section 9 criteria (20 s at 0.20 m/s) | no: stance difference 27.7% | no → **no** | yes → yes | 1 of 3 |
+| Balance task (holding still 69.5%) | **70.5%** | 64 → **66.5%** | 55.5 → **42%** | 0 of 3 |
+| 3 N pushes while walking (40 trials) | 80% | 42 → **40%** | 52 → **72%** | 1 of 3 |
+| 3 N backward pushes while standing (16) | 100% | 100 → **19%** | 6 → **75%** | 1 of 3 |
+| Turn over 20 s at 0.20 m/s | -45° | most fell | +43 → +17° | |
+
+**Secondary check, decided after seeing that seed 0's chosen policy was step 0:** the final policy of each run, after all 507,904 steps. It does not replace the result above.
+
+| Final policies | Seed 0 | Seed 1 | Seed 2 | Mean |
+|---|---|---|---|---|
+| 0.20 m/s: survival, 20 s (100 episodes) | 100% | 100% | 100% | 100% |
+| 0.20 m/s: speed (m/s) / stance difference | 0.173 / 11% | 0.199 / **28%** | 0.175 / 19% | |
+| Section 9 criteria | yes | no, narrowly | yes | 2 of 3 |
+| Balance task | 51.5% | 52.5% | 42.5% | **49%** |
+| 3 N pushes while walking | 80% | 42% | 52% | 58% |
+
+- **Fast walking: the explanation of 7.21 is supported, by the secondary check only.** After the full 500k steps on level 4 all three seeds survive every 20 s walk at 0.20 m/s, also seed 1, which survived 10% before.
+- **Balance: the explanation is refuted.** With 500k more steps on the level that has the most standing practice, the balance task fell further, from 63% to 60% (chosen) or 49% (final), below holding still. Trial 5's 91% remains a single result.
+- **The rule that picks the best checkpoint is weak.** For seed 1 it chose 33.48 against 33.33 for the final policy, a difference far within the noise of 100 episodes, and so picked a policy that falls at 0.20 m/s. The average reward over all speeds hides such a failure.
+- **Possible causes of the balance loss, not tested:** level 4 pushes only up to 3 N, while the balance task goes to 4 N; only 25% of its episodes are standing; one network has to do both tasks without being told more than the commanded speed.
+- Every seed is reported; earlier runs are unchanged (checked by hash).
 
 ---
 
