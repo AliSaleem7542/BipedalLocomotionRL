@@ -895,6 +895,24 @@ Chosen checkpoints (best level-4 validation reward, the rule fixed in advance): 
 - **Checked first:** the first 49,152 steps of `walk_seed0`, repeated with today's code, give exactly the same learning log, so code added since then does not affect the comparison.
 - Three seeds are few: only a large difference can be seen. No seed is repeated, extended or replaced, and no setting is changed in between.
 
+### 7.25 M7: ablation result: without the balance stage, 0 of 3 seeds learn to walk (2026-12-27)
+
+`scratch_seed0`–`2`, 1,507,328 steps each, set up and judged as fixed in 7.24. 200 unseen episodes of 10 s at 0.10 m/s:
+
+| Policy | Survived | Until fall/end | Speed (m/s) | Alternating | 3 N pushes while told to walk | Balance task | Four targets |
+|---|---|---|---|---|---|---|---|
+| With balance stage, seeds 0/1/2 | 100/99.5/100% | 10.0 s | 0.089/0.093/0.094 | 89/100/91% | 80/42/52% | 70.5/64/55.5% | **3 of 3** |
+| From scratch, chosen checkpoint | 100/100/100% | 10.0 s | 0.001/0.001/0.000 | no steps | 88/88/88% | 75.5/76/69.5% | **0 of 3** |
+| From scratch, last checkpoint | 0/0/0% | 2.5/1.9/1.7 s | 0.120/0.130/0.134 | 65/76/84% | 10/0/2% | 60/68.5/41% | 0 of 3 |
+
+- **Verdict by the fixed rule: the balance stage helps, at this number of walking steps.**
+- **Chosen checkpoints** are from steps 106,496, 106,496 and 0: policies that stand (holding still: balance 69.5%). Standing earned more reward than any later attempt at walking, so the validation rule kept them. The last checkpoints were tested in addition, decided afterwards; the verdict is the same.
+- **Levels:** no seed left level 1 (with the balance stage it was passed at 958k, 1,384k and 1,065k steps).
+- **Section 9 criteria** (100 episodes of 20 s at 0.20 m/s): none. Chosen: all survive, 0.00 m/s. Last: all fall after 0.8 to 1.0 s.
+- **What happened:** for about 530k steps they stood, leaning more and more forward; then they began to move and fell. Seed 0 came closest: in training evaluations up to 16% survival at 0.10 m/s, but 0% at the end.
+- **Limit:** about 3 M steps in all with the balance stage, 1.5 M without. Longer training from scratch might still work; this experiment cannot tell.
+- **Temperature:** one pause per run for throttling (at 286k, 621k and 132k steps); hottest readings 82, 88 and 91 °C. The first pause very likely came from rendering slides at the same time. Seed 2 was briefly above the 90 °C limit and paused. The throttling counter rose from 122 to 2,167 over the three runs, nearly all of it not seen by the guard, which starts counting anew after a pause; the source is not known. 28 more events during the tests. Pauses do not change what is learned.
+
 ---
 
 ## 8. Interactive simulator
@@ -1147,7 +1165,7 @@ All targets and the sign of progress were missed. Training did not improve the s
 - **New observation:** with the mirror, the few missed points lie almost exactly behind the robot (144 to 180 degrees). At 0.20 m/s, told to go straight, the steering policy still ends about 25 degrees off.
 - **Not mentioned before:** `redesign_exploration` and `redesign_capture` ran at 83 to 84 °C on average and reached 91 °C and 88 °C. The first was above the 90 °C limit in one reading; the guard needs 10 s in a row and did not pause. Later runs stayed at or below 72 °C.
 - During the evaluation there was one burst of 44 throttling events (counter 68 to 112), at about the time a fourth process ran beside the three; none in the more than 20 minutes after it, at most 74 °C. One more event came during the test suite.
-- **Planned but not done:** walking without the balance stage (ablation), robust walking (S4), the 8-joint robot. The curriculum is therefore not proven necessary.
+- **Planned but not done:** robust walking (S4), the 8-joint robot. The ablation was done afterwards (7.25).
 
 ### 8.16 Side-by-side comparison and guided demo (done 2026-12-27, no training)
 

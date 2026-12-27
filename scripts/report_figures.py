@@ -545,13 +545,15 @@ def costs():
                **{f"walk_seed{i}": f"Walking, seed {i}" for i in range(3)},
                **{f"walk_seed{i}_level4": f"Walking, seed {i}, more level 4" for i in range(3)},
                "steer_trial1_500k": "Steering, trial 1", "steer_trial2_500k": "Steering, trial 2",
-               **{f"get_up_trial{i}_500k": f"Getting up, trial {i}" for i in (1, 2, 3)}}
+               **{f"get_up_trial{i}_500k": f"Getting up, trial {i}" for i in (1, 2, 3)},
+               **{f"scratch_seed{i}": f"Walking without the balance stage, seed {i}" for i in range(3)}}
     result = {"balance_250k": "failed", "balance_500k_1to4N": "partly", "redesign_exploration": "partly", "redesign_capture": "failed",
               "exploration_1500k": "worked", "balance_sde_seed1": "partly", "balance_sde_seed2": "partly",
               "walk_trial_500k": "partly", "walk_trial2_500k": "partly", "walk_trial3_500k": "partly", "walk_trial4_500k": "partly",
               "walk_trial5_500k": "worked", "walk_seed0": "partly", "walk_seed1": "partly", "walk_seed2": "partly",
               "walk_seed0_level4": "partly", "walk_seed1_level4": "partly", "walk_seed2_level4": "partly",
-              "steer_trial1_500k": "worked with the mirror", "steer_trial2_500k": "failed", **{f"get_up_trial{i}_500k": "failed" for i in (1, 2, 3)}}
+              "steer_trial1_500k": "worked with the mirror", "steer_trial2_500k": "failed", **{f"get_up_trial{i}_500k": "failed" for i in (1, 2, 3)},
+              **{f"scratch_seed{i}": "failed" for i in range(3)}}
     rows, steps, minutes = [], 0, 0
     for run, text in purpose.items():
         sessions = log(run, "sessions")
@@ -583,13 +585,38 @@ def honesty():
     paragraph("Limits: simulation only, flat floor, one robot body with six joints. The policy reads its exact body speed, which a "
               "real robot would have to estimate. Steering and getting up were trained with one seed. Trial 5 is the best of "
               "several runs with the same seed, so the three-seed results are the fair measure of the method.")
-    paragraph("Planned in the beginning but not done: training to walk without the balance stage (the ablation), robust "
-              "walking with changed friction and mass, and the variant with eight joints. The report should name these as future "
-              "work and not claim that the curriculum was proven necessary.")
+    paragraph("Planned in the beginning but not done: robust walking with changed friction and mass, and the variant with "
+              "eight joints. The report should name these as future work.")
+
+
+def ablation():
+    heading("9. Does the balance stage help?")
+    paragraph("Walking training repeated without the balance stage: same rewards, levels, settings, seeds and 1.5 million walking "
+              "steps, but the network starts untrained. The judging rule was fixed before training: 0 or 1 passing seeds of 3 means "
+              "that the balance stage helps at this number of steps.")
+
+    def line(name, run, checkpoint="best"):
+        d = walk_test(run, checkpoint)
+        s = summarize(d["trained policy/walk"]) | summarize_gait(d["trained policy/walk"])
+        steps = s["steps_per_10s"] >= 1
+        ok = s["survival"] >= 0.8 and abs(s["speed"] / 0.1 - 1) <= 0.3 and steps and s["alternation"] >= 0.8 and abs(s["turn"]) <= 20
+        return [name, f"{100 * s['survival']:.0f}%", f"{s['seconds']:.1f}", f"{abs(s['speed']) if abs(s['speed']) < 5e-4 else s['speed']:.3f}",
+                f"{100 * s['alternation']:.0f}%" if steps else "–", f"{100 * np.mean(d['trained policy/balance']):.1f}%", "yes" if ok else "no"]
+    rows = [line(f"With balance stage, seed {i}", f"walk_seed{i}") for i in range(3)]
+    rows += [line(f"Without, seed {i}, chosen", f"scratch_seed{i}") for i in range(3)]
+    rows += [line(f"Without, seed {i}, last", f"scratch_seed{i}", "1507328") for i in range(3)]
+    table("t11_ablation", "Walking at a commanded 0.10 m/s: 200 unseen episodes of 10 s",
+          ["Policy", "Survived", "Seconds until the fall or end", "Speed (m/s)", "Alternating steps", "Balance task", "Passes"], rows,
+          "Chosen: best validation, the rule fixed beforehand and therefore the main result; without the balance stage these "
+          "policies only stand. Last: secondary check, decided afterwards. Passes: at least 80% survive, speed within 30%, at least "
+          "80% alternating, at most 20 degrees of turning.")
+    paragraph("The balance stage helps at this number of walking steps: 3 of 3 seeds pass with it, 0 of 3 without. Limit: with the "
+              "balance stage the robot had about 3 million steps in all, without it 1.5 million. This does not show that walking "
+              "from scratch is impossible with longer training.")
 
 
 def screenshots():
-    heading("9. The simulator")
+    heading("10. The simulator")
     for name, caption in (("fig11_walking_to_click", "The learned policy walking to a clicked point. Python runs physics and policy; the browser only draws."),
                           ("fig12_chasing_ball", "Chasing the ball: the policy steers towards a point behind it."),
                           ("fig13_physics_view", "Physics view: the simple shapes that MuJoCo simulates.")):
@@ -641,5 +668,6 @@ if __name__ == "__main__":
     getting_up()
     costs()
     honesty()
+    ablation()
     screenshots()
     write()
