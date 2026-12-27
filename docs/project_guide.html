@@ -1,0 +1,277 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Project guide: learning bipedal locomotion through reinforcement learning</title>
+<style>
+@page{size:A4;margin:17mm 17mm 16mm}
+*{box-sizing:border-box}
+body{font:10.4pt/1.5 "Noto Sans","DejaVu Sans",sans-serif;color:#1a2326;margin:0 auto;max-width:176mm}
+h1{font-size:25pt;line-height:1.15;margin:0 0 6mm}
+h2{font-size:16pt;margin:11mm 0 3mm;padding-top:2mm;border-top:2px solid #0f7f78;break-after:avoid}
+h3{font-size:11.8pt;margin:6mm 0 1.5mm;color:#0b5f5a;break-after:avoid}
+p{margin:0 0 2.6mm}ul,ol{margin:0 0 3mm;padding-left:6mm}li{margin-bottom:1mm}
+code{font:9.1pt "DejaVu Sans Mono",monospace;background:#eef4f3;padding:0 1mm;border-radius:2px}
+pre{font:8.4pt/1.45 "DejaVu Sans Mono",monospace;background:#f1f6f5;border-left:3px solid #0f7f78;padding:3mm 4mm;margin:2mm 0 4mm;white-space:pre-wrap;break-inside:avoid}
+pre code{background:none;padding:0;font:inherit}
+table{border-collapse:collapse;width:100%;font-size:9.1pt;margin:2mm 0 4.5mm}
+th,td{text-align:left;vertical-align:top;padding:1.4mm 2mm;border-bottom:1px solid #d3dfdd}
+th{border-bottom:1.5px solid #1a2326}tr{break-inside:avoid}table{break-inside:avoid}table.long{break-inside:auto}thead{display:table-header-group}
+td code{font-size:8.3pt}
+figure{margin:4mm 0;break-inside:avoid}img{width:100%;display:block}figcaption{font-size:8.8pt;color:#4c5b5f;margin-top:1.5mm}
+.f{font:italic 12pt "DejaVu Serif",serif;text-align:center;margin:3mm 0;break-inside:avoid}
+.f sub,.f sup{font-size:8pt}.v{font-family:"DejaVu Serif",serif;font-style:italic}
+.toc{columns:2;font-size:10pt;list-style:none;padding:0;margin:4mm 0}
+td[colspan]{break-after:avoid}ol,ul{break-inside:avoid}p{orphans:3;widows:3}.new{break-before:page}.lead{font-size:12pt;color:#39484c}
+svg{width:100%;height:auto;display:block}svg text{font-family:"Noto Sans","DejaVu Sans",sans-serif}
+</style></head><body>
+
+<h1>Learning bipedal locomotion through reinforcement learning</h1>
+<p class="lead">Project guide: the folders, the code and the algorithms, and why they are built this way</p>
+<figure><img src="images/simulator.jpg" alt="The simulator"><figcaption>The live simulator. A trained neural network controls every joint; the browser only draws the result.</figcaption></figure>
+<p>A small simulated robot with two legs and six motors learns to balance, then to walk, then to walk towards a point. Nobody programs a step. A neural network tries movements in a physics simulation, gets a score (the <b>reward</b>), and an algorithm called <b>PPO</b> changes the network so that better movements become more likely. Everything runs on the processor of one laptop, without a graphics card.</p>
+<ol class="toc"><li>1. The project in one picture</li><li>2. Folders: what and why</li><li>3. The Python modules</li><li>4. The robot and the physics</li><li>5. The learning environment</li><li>6. The reward</li><li>7. The learning algorithm: PPO</li><li>8. Curriculum and transfer</li><li>9. Other algorithms used</li><li>10. Testing and results</li><li>11. The live simulator</li><li>12. What is learned, what is not</li><li>13. Questions you may be asked</li><li>14. Commands</li></ol>
+
+<h2 class="new">1. The project in one picture</h2>
+<svg viewBox="0 0 700 330" role="img" aria-label="Training path and simulator path share the environment">
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="#44565a"/></marker></defs>
+<g fill="none" stroke="#44565a" stroke-width="1.6" marker-end="url(#a)">
+<path d="M150 55H188"/><path d="M340 55H378"/><path d="M530 55H568"/><path d="M265 90V128"/><path d="M455 128V94"/>
+<path d="M625 90V235H534"/><path d="M455 200V236" /><path d="M376 270H346" marker-start="url(#a)"/><path d="M186 270H156" marker-start="url(#a)"/></g>
+<g stroke-width="1.2">
+<g fill="#fdf1dc" stroke="#d9a03c"><rect x="10" y="20" width="140" height="70" rx="6"/></g>
+<g fill="#e3f3f1" stroke="#0f7f78"><rect x="190" y="130" width="340" height="70" rx="6"/></g>
+<g fill="#eef2f4" stroke="#8fa0a5"><rect x="190" y="20" width="150" height="70" rx="6"/><rect x="380" y="20" width="150" height="70" rx="6"/><rect x="570" y="20" width="120" height="70" rx="6"/><rect x="380" y="238" width="152" height="66" rx="6"/><rect x="190" y="238" width="152" height="66" rx="6"/><rect x="10" y="238" width="142" height="66" rx="6"/></g></g>
+<g font-size="12.5" text-anchor="middle" fill="#1a2326">
+<g font-weight="700"><text x="80" y="49">configs/</text><text x="265" y="49">training/</text><text x="455" y="49">PPO</text><text x="630" y="49">runs/</text><text x="360" y="160">envs/ + robot/</text><text x="456" y="266">simulator/ (Python)</text><text x="266" y="266">simulator/web/</text><text x="81" y="266">The user</text></g>
+<g font-size="10.5"><text x="80" y="68">robot, rewards, PPO</text><text x="265" y="68">starts and watches a run</text><text x="455" y="68">improves the network</text><text x="630" y="68">saved networks</text><text x="360" y="180">MuJoCo physics, observations, rewards, falls</text><text x="456" y="285">physics + trained network</text><text x="266" y="285">browser: draws in 3D</text><text x="81" y="285">push, click, speed</text></g></g>
+</svg>
+<p>There are two paths through the project, and they share the green box in the middle:</p>
+<ul><li><b>Training</b> (top): settings go in, the robot practises in the environment, PPO improves the network, and the best networks are saved in <code>runs/</code>.</li>
+<li><b>Showing</b> (bottom): the simulator loads a saved network and lets it control the robot live.</li></ul>
+<p><b>Why this matters:</b> training, testing and the simulator all use the same robot and environment code. What you see on the screen is the policy acting in the physics it was trained in, not an animation made for the demo.</p>
+
+<h2>2. Folders: what and why</h2>
+<table class="long"><thead><tr><th style="width:23%">Folder or file</th><th style="width:38%">What it contains</th><th>Why it is separate</th></tr></thead><tbody>
+<tr><td><code>bipedal_rl/</code></td><td>The Python package: robot, environment, training, evaluation, simulator</td><td>All reusable code in one importable place. Section 3 explains each part</td></tr>
+<tr><td><code>configs/</code></td><td>Settings in YAML: robot size, reward weights, PPO, training stages, simulator</td><td>Experiments change numbers, not code. Every difference between two runs can be read in a file</td></tr>
+<tr><td><code>configs/stages/</code></td><td>One small file per learning task, for example <code>balance</code>, <code>first_steps</code>, <code>steer</code></td><td>Each file lists only what differs from <code>env.yaml</code>, so a stage is easy to understand</td></tr>
+<tr><td><code>scripts/</code></td><td>Tools started by hand: robot viewer, speed test, diagnosis, searches, report figures</td><td>Used for studying and reporting. The trained robot does not need them</td></tr>
+<tr><td><code>tests/</code></td><td>11 files of automatic checks</td><td>A physics or reward mistake could look like "learning". Tests catch it early</td></tr>
+<tr><td><code>runs/</code> *</td><td>One folder per training run: settings, networks, logs</td><td>Every result can be traced back. Too large and changeable for Git</td></tr>
+<tr><td><code>report/</code> *</td><td>Final figures, tables, raw test data, <code>RESULTS.pdf</code></td><td>Generated from <code>runs/</code>, so it can be made again</td></tr>
+<tr><td><code>docs/</code></td><td>This guide</td><td>Explains the project to a reader</td></tr>
+<tr><td><code>.venv/</code> *</td><td>The project's own Python installation</td><td>Nothing is installed on the whole computer</td></tr>
+<tr><td><code>PROJECT_PLAN.md</code></td><td>Design, decisions and all results, also the failed trials</td><td>The project diary: targets were written down before training</td></tr>
+<tr><td><code>README.md</code></td><td>Short introduction and commands</td><td>First thing a visitor reads</td></tr>
+<tr><td><code>pyproject.toml</code>, <code>requirements.lock</code></td><td>Needed packages, and their exact versions</td><td>Someone else can build the same setup</td></tr>
+</tbody></table>
+<p>* Not in Git, so not in an online copy of the repository. Without <code>runs/</code>, the simulator has no trained networks to load.</p>
+
+<h3>Inside one run folder</h3>
+<table><thead><tr><th style="width:30%">File</th><th>Purpose</th></tr></thead><tbody>
+<tr><td><code>config.json</code>, <code>robot.xml</code></td><td>All settings, seed and versions, and the exact physics model. Together they make the run repeatable</td></tr>
+<tr><td><code>checkpoints/step_….zip</code></td><td>The network at certain moments. Step 0 is always kept: it is the untrained network for comparison</td></tr>
+<tr><td><code>checkpoints/best.zip</code></td><td>The network with the best validation score, tested without random exploration</td></tr>
+<tr><td><code>progress.csv</code>, <code>evaluations.csv</code>, <code>curriculum.csv</code></td><td>What happened during training: reward, survival, speed, temperature, levels</td></tr></tbody></table>
+
+<h2>3. The Python modules</h2>
+<p>Each part knows only the parts below it. The robot does not know that learning exists, and the environment does not know about the web page. So each can be tested and changed alone.</p>
+<table class="long"><thead><tr><th style="width:36%">File in <code>bipedal_rl/</code></th><th>What it does</th></tr></thead><tbody>
+<tr><td colspan="2"><b>robot/</b>: the body</td></tr>
+<tr><td><code>build_model.py</code></td><td>Turns <code>robot.yaml</code> into a MuJoCo model (bodies, joints, motors, contacts)</td></tr>
+<tr><td><code>biped.py</code></td><td>The <code>Biped</code> class: set motor targets, advance physics, read tilt, speeds, foot forces. The only file that handles MuJoCo's internal indices for the robot's state</td></tr>
+<tr><td><code>config.py</code></td><td>Reads the robot file; joint order; 6-joint or 8-joint version</td></tr>
+<tr><td colspan="2"><b>envs/</b>: the learning task</td></tr>
+<tr><td><code>biped_env.py</code></td><td>The <code>BipedEnv</code> class with the standard functions <code>reset()</code> and <code>step(action)</code></td></tr>
+<tr><td><code>rewards.py</code></td><td>Every reward term as a small formula, separate from its weight</td></tr>
+<tr><td><code>terminations.py</code></td><td>Decides when the robot has fallen</td></tr>
+<tr><td><code>config.py</code></td><td>Merges <code>env.yaml</code> with a stage file. An unknown setting is an error, so typing mistakes are noticed</td></tr>
+<tr><td colspan="2"><b>training/</b>: learning</td></tr>
+<tr><td><code>train.py</code></td><td>Creates PPO, starts or continues a run, copies knowledge from an earlier run</td></tr>
+<tr><td><code>callbacks.py</code></td><td>Works between updates: logs, saves, tests without noise, decides on the next level</td></tr>
+<tr><td><code>guard.py</code></td><td>Protects the laptop: pauses when it is hot, stops if memory runs low</td></tr>
+<tr><td colspan="2"><b>evaluation/</b>: honest measurement</td></tr>
+<tr><td><code>evaluate.py</code>, <code>compare.py</code></td><td>Unseen test episodes, compared with an untrained network and with holding still</td></tr>
+<tr><td><code>push_test.py</code>, <code>walk_test.py</code>, <code>point_test.py</code>, <code>get_up_test.py</code></td><td>One fixed exam for each skill</td></tr>
+<tr><td><code>gait.py</code></td><td>Measures real steps from the feet, independently of the reward</td></tr>
+<tr><td><code>mirror.py</code>, <code>plots.py</code></td><td>Mirror rule for right turns (Section 9); learning curves</td></tr>
+<tr><td colspan="2"><b>simulator/</b>: showing it live</td></tr>
+<tr><td><code>server.py</code></td><td>Web server; sends the robot's positions to the browser and receives the user's actions</td></tr>
+<tr><td><code>simulation.py</code></td><td>One robot and its chosen network, 50 decisions per second</td></tr>
+<tr><td><code>comparison.py</code>, <code>demo.py</code></td><td>Three robots under the same push; the guided demo</td></tr>
+<tr><td><code>web/</code></td><td>The page: 3D scene, robot look, charts, speech (JavaScript with Three.js, stored locally)</td></tr>
+<tr><td colspan="2"><b>runs.py</b>: creates, reads and safely saves run folders</td></tr>
+</tbody></table>
+
+<h2 class="new">4. The robot and the physics</h2>
+<figure><img src="images/physics_view.jpg" alt="Physics view of the robot" style="width:72%;margin:auto"><figcaption>Physics view: the simple shapes that are really simulated. The bird-like look is only decoration.</figcaption></figure>
+<ul><li><b>Body:</b> 0.80 kg and about 25 cm tall. Each leg has a hip, a knee and an ankle that bend forwards and backwards: 6 motors. A version with sideways hip motors (8 joints) exists but was not trained.</li>
+<li><b>Physics:</b> MuJoCo computes gravity, contact and friction 250 times per second.</li>
+<li><b>Control:</b> the network decides 50 times per second. Each decision is held for 5 physics steps.</li></ul>
+<h3>Motor control: a PD controller</h3>
+<p>The network does not set forces directly. It chooses a <b>target angle</b> for each joint, and a simple motor rule pulls the joint towards it:</p>
+<p class="f">torque = limit( k<sub>p</sub> · (target − angle) − k<sub>d</sub> · speed ,  ±0.4 N·m )</p>
+<p>The first part acts like a spring (k<sub>p</sub> = 3.0), the second like a damper (k<sub>d</sub> = 0.1). This is common in legged robots: learning is easier than with raw forces, and the limited torque keeps it realistic.</p>
+
+<h2>5. The learning environment</h2>
+<p><code>BipedEnv</code> follows the Gymnasium standard. One call of <code>step(action)</code> is 0.02 s of robot life.</p>
+<h3>What the network sees: 30 numbers</h3>
+<table><thead><tr><th>Observation</th><th>Numbers</th><th>Why it is needed</th></tr></thead><tbody>
+<tr><td>Commanded forward speed</td><td>1</td><td>What it is asked to do</td></tr>
+<tr><td>Direction of gravity, seen from the body</td><td>3</td><td>How far it leans</td></tr>
+<tr><td>Body speed and rotation speed</td><td>3 + 3</td><td>Whether it is about to fall</td></tr>
+<tr><td>Joint angles and joint speeds</td><td>6 + 6</td><td>The pose of its legs</td></tr>
+<tr><td>Its previous action</td><td>6</td><td>Helps smooth movement</td></tr>
+<tr><td>Left and right foot on the floor</td><td>2</td><td>Which leg carries it</td></tr>
+<tr><td>Only for steering: sine and cosine of the angle to the target</td><td>+ 2</td><td>Where to go</td></tr></tbody></table>
+<p>There is no clock and no walking pattern among the inputs. The rhythm of the steps comes from the network reacting to its own body.</p>
+<h3>What the network does: 6 numbers between −1 and 1</h3>
+<p class="f">target angle = standing angle + 0.5 rad · action</p>
+<h3>One step in code (shortened from <code>biped_env.py</code>)</h3>
+<pre><code>self._update_push()                                    # maybe push the robot
+self.robot.set_targets(nominal + action_scale * action) # network -> motors
+self.robot.step()                                       # 5 physics steps
+reason = fall_reason(self.robot)                        # fallen?
+terms  = reward_terms(state, tolerance)                 # judge this moment
+parts  = weighted_reward(terms, weights, dt)
+return observation, sum(parts.values()), terminated, truncated, info</code></pre>
+<p><b>A fall</b> means that something other than a foot touches the floor, the body leans more than 50°, or it sinks below 60% of its standing height. The episode then ends, so the robot loses all reward it could still have earned.</p>
+<p><b>Randomness:</b> each episode starts with a slightly different pose and speed, and pushes come at random times from random directions. The robot therefore cannot memorise one movement.</p>
+
+<h2>6. The reward</h2>
+<p>The reward says <b>what</b> is wanted, never <b>how</b> to do it. No term contains a joint angle to copy, a step time or a recorded movement. The total is a weighted sum:</p>
+<p class="f">reward = Σ weight<sub>i</sub> · term<sub>i</sub> · 0.02 s</p>
+<table><thead><tr><th style="width:25%">Term</th><th style="width:33%">Meaning</th><th style="width:15%">Balance</th><th style="width:15%">Walking</th><th>Steering</th></tr></thead><tbody>
+<tr><td>alive, upright, height</td><td>Stay up, straight and at full height</td><td>0.5, 1, 0.5</td><td>0.5, 0.5, 0.2</td><td>0.5, 0.5, 0.2</td></tr>
+<tr><td>forward_velocity</td><td>Close to the wanted speed (narrow)</td><td>1</td><td>1</td><td>1</td></tr>
+<tr><td>speed_match</td><td>Close to the wanted speed (wide); zero for standing still</td><td>–</td><td>1.5</td><td>1.5</td></tr>
+<tr><td>single_support</td><td>Short time on one foot, the other foot than last time</td><td>–</td><td>1.5</td><td>1.5</td></tr>
+<tr><td>capture_point</td><td>Feet under the balance point while standing</td><td>–</td><td>1</td><td>1</td></tr>
+<tr><td>facing, reached</td><td>Look at the target; arrive (paid once)</td><td>–</td><td>–</td><td>1, 5</td></tr>
+<tr><td>foot_slip</td><td>Feet sliding on the floor</td><td>−0.1</td><td>−10</td><td>−10</td></tr>
+<tr><td>heading_drift</td><td>Turning away from the right direction</td><td>–</td><td>−4</td><td>−4</td></tr>
+<tr><td>lateral_velocity, yaw_rate, tilt_rate</td><td>Sideways motion, spinning, wobbling</td><td>−1, −0.05, −0.02</td><td>same</td><td>same</td></tr>
+<tr><td>energy, torque, action_change, joint_limit</td><td>Wasted power, strong torque, jerky actions, joints at their limit</td><td>−0.02, −0.1, −0.05, −1</td><td>−0.02, −0.1, −0.01, −1</td><td>as walking</td></tr>
+<tr><td>fall</td><td>Falling (paid once)</td><td>−2</td><td>−2</td><td>−2</td></tr></tbody></table>
+<p>"Close to" is measured with a smooth bell curve, so that a small improvement already pays a little more:</p>
+<p class="f">closeness(error) = exp( −(error / tolerance)<sup>2</sup> )</p>
+<p><b>How the walking reward was found:</b> in the first trial the robot slid and rushed and kept using the same foot. The reward was improved over five short trials, with one or two changes at a time: a stronger slip penalty, reward only for alternating feet, a penalty for veering, a harder level and a centred stance.</p>
+
+<h2>7. The learning algorithm: PPO</h2>
+<p><b>Proximal Policy Optimization</b> is a reinforcement learning method that suits continuous motor control and is stable without much tuning. We use the implementation in the library Stable-Baselines3; the robot, environment, rewards, curriculum, tests and simulator are the project's own code.</p>
+<h3>Two neural networks</h3>
+<table><thead><tr><th style="width:24%">Network</th><th>Layers</th><th>Job</th></tr></thead><tbody>
+<tr><td>Actor (the policy)</td><td style="white-space:nowrap">30 → 128 → 128 → 6</td><td>Chooses the action. This is the only one the simulator needs</td></tr>
+<tr><td>Critic</td><td style="white-space:nowrap">30 → 128 → 128 → 1</td><td>Estimates how much reward will still come. Used only for learning</td></tr></tbody></table>
+<p>The hidden layers use the tanh function. Together the networks have 42,631 numbers to learn, small enough for a laptop processor.</p>
+<h3>The learning loop</h3>
+<ol><li><b>Practise.</b> Four robots act for 2,048 steps each: 8,192 experiences.</li>
+<li><b>Judge.</b> For each action: did it turn out better or worse than the critic expected? This is the <b>advantage</b>.</li>
+<li><b>Learn.</b> Make better-than-expected actions more likely, in up to 5 passes with groups of 512.</li>
+<li><b>Repeat.</b> A run of 1.5 million steps has 184 such updates.</li></ol>
+<h3>The mathematics</h3>
+<p><b>Surprise at one moment.</b> <span class="v">r</span> is the reward, <span class="v">V</span> the critic's estimate, <span class="v">γ</span> = 0.99 the value of future reward:</p>
+<p class="f">δ<sub>t</sub> = r<sub>t</sub> + γ · V(s<sub>t+1</sub>) − V(s<sub>t</sub>)</p>
+<p><b>Advantage (GAE).</b> Later surprises also count, with less and less weight (<span class="v">λ</span> = 0.95). This balances noisy against biased estimates:</p>
+<p class="f">A<sub>t</sub> = δ<sub>t</sub> + (γλ) δ<sub>t+1</sub> + (γλ)<sup>2</sup> δ<sub>t+2</sub> + …</p>
+<p><b>The clipped objective.</b> The ratio <span class="v">ρ</span> says how much more likely the new network makes the same action than the old one. PPO maximises:</p>
+<p class="f">L = average of min( ρ<sub>t</sub> A<sub>t</sub> ,  clip(ρ<sub>t</sub>, 0.8, 1.2) · A<sub>t</sub> )</p>
+<p>The clip is the main idea of PPO: once an action's probability has changed by 20%, there is no reason to change it further in this update. One lucky or unlucky experience cannot destroy what was learned. As a second safety, the passes stop early when the new policy differs too much from the old one (target KL 0.02).</p>
+<p><b>The critic</b> learns at the same time by reducing the squared error between its estimate and the reward that really followed.</p>
+<h3>Exploration: noise that lasts (gSDE)</h3>
+<p>To discover something new, the robot must try things. The usual way adds new random noise to each action, but at 50 decisions per second this only makes the motors shake. We use <b>state-dependent exploration</b>: the noise pattern is kept for 5 decisions (0.1 s), so the robot tries whole movements such as a recovery step. This was an important change for learning to balance. In tests and in the simulator the noise is switched off.</p>
+<h3>Settings</h3>
+<table><thead><tr><th>Setting</th><th>Value</th><th>Setting</th><th>Value</th></tr></thead><tbody>
+<tr><td>Robots in parallel</td><td>4, in one process</td><td>Learning rate, balance</td><td>0.0003</td></tr>
+<tr><td>Steps per update</td><td>8,192</td><td>Learning rate, walking</td><td>0.0003 falling to 0.0001</td></tr>
+<tr><td>Group size, passes</td><td>512, up to 5</td><td>Clip range, target KL</td><td>0.2, 0.02</td></tr>
+<tr><td>γ, λ</td><td>0.99, 0.95</td><td>Entropy bonus</td><td>0 (gSDE explores)</td></tr></tbody></table>
+
+<h2>8. Curriculum and transfer</h2>
+<p>Learning balance, stepping and steering all at once is hard: a robot that falls after a second collects little useful experience. So the task becomes harder in stages, and each stage starts from the network of the one before.</p>
+<table><thead><tr><th style="width:17%">Stage</th><th style="width:43%">Task</th><th>Starts from</th></tr></thead><tbody>
+<tr><td><b>1. Balance</b></td><td>Stay up under pushes of 1 to 4 N</td><td>An untrained network</td></tr>
+<tr><td><b>2. Walk</b></td><td>Four levels: 0.05–0.10 m/s without pushes, up to 0.05–0.20 m/s with pushes of 1 to 3 N</td><td>The balancing network</td></tr>
+<tr><td><b>3. Steer</b></td><td>Three levels: targets within 30°, then 75°, then in every direction</td><td>The best walking network</td></tr></tbody></table>
+<p><b>Moving up a walking level</b> requires passing a test of 40 episodes without noise: at least 80% survive, at least half the wanted speed, at least 5 real steps per 10 s, and at least 80% of the steps alternate. The number of training steps does not matter.</p>
+<p><b>Passing knowledge on</b> takes some care (<code>train.py</code>, <code>callbacks.py</code>):</p>
+<ul><li><b>Critic warm-up:</b> the reward changes between stages, so the old critic is wrong at first. For the first 24,576 steps only the critic learns. Otherwise its wrong judgement could damage the good policy.</li>
+<li><b>New inputs start at zero weight:</b> steering adds two inputs. At first they have no influence, so the robot walks exactly as before and then learns to use them.</li>
+<li><b>Best network:</b> chosen on the hardest level, without noise. For steering, the number of targets reached decides.</li></ul>
+<h3>Does the balance stage really help?</h3>
+<p>We tested this by training walking without it, with the rule for judging written down first. With the balance stage, <b>3 of 3</b> training seeds learned slow walking; without it, <b>0 of 3</b>. The limit of this test: total training was 3 against 1.5 million steps, so much longer training from scratch might still work.</p>
+
+<h2>9. Other algorithms used</h2>
+<h3>Capture point: where must a foot go to stop a fall?</h3>
+<p>From the simple model of an inverted pendulum. The feet should be under this point for the robot to come to rest:</p>
+<p class="f">capture point = centre of mass + velocity · √( height / g )</p>
+<p>It is used as a reward for a centred stance while standing (<code>capture_offset()</code> in <code>biped.py</code>).</p>
+<h3>Mirror rule: turning right with a left turn</h3>
+<p>The steering network learned to turn left well but right poorly. The robot is symmetric, so for targets more than 30° to the right we show the network the mirrored situation and swap its commands for the two legs. Every action still comes from the network, but <b>the rule itself is written by hand</b> and we always say so. Success at 0.10 m/s rose from 77% to 95% on the same points.</p>
+<h3>Cross-entropy method: is a task possible at all?</h3>
+<p>This search tries many random movements, keeps the best few, and tries again near them. We used it to find which pushes can be survived at all and whether the robot can get up. That set fair training limits. It never controls the robot in tests or in the simulator.</p>
+<h3>Counting real steps</h3>
+<p><code>gait.py</code> counts a step only if the foot was in the air for at least 0.06 s, landed at least 1 cm further forward, and the other foot carried the robot meanwhile. Sliding, tapping and hopping do not count, and the measurement is independent of the reward.</p>
+<h3>Thermal guard</h3>
+<p>Training pauses when the processor stays above 90 °C for 10 s or slows itself down because of heat, and continues at 65 °C. After three pauses, the next overheating stops the run and saves it.</p>
+
+<h2>10. Testing and results</h2>
+<p>A robot that stands is <b>not</b> proof of learning: motors that hold one pose can stand too. Therefore:</p>
+<ul><li>all tests use episodes that were not used in training, without exploration noise;</li>
+<li>the trained network is compared with holding still and with the untrained network, on identical episodes;</li>
+<li>balance and walking training are repeated with three seeds, because one good run can be luck;</li>
+<li>tables show 95% intervals, and paired comparisons use a sign test.</li></ul>
+<table><thead><tr><th style="width:31%">Skill</th><th style="width:43%">Result</th><th>Comparison</th></tr></thead><tbody>
+<tr><td>Balance under 1–4 N pushes</td><td>96.5%, 81% and 70.5% survive (three seeds, 400 episodes each)</td><td>Holding still: 59%</td></tr>
+<tr><td>Walking at 0.10 m/s</td><td>All three seeds: 99.8% survive, 93% of steps alternate (averages)</td><td>Without balance stage: 0 of 3 seeds</td></tr>
+<tr><td>Walking at 0.20 m/s</td><td>Only 1 of 3 seeds meets every criterion</td><td>–</td></tr>
+<tr><td>Walking to a point, 0.10 m/s</td><td>77% reached; 95% with the mirror rule (one seed)</td><td>Before steering training: 4.5%</td></tr>
+<tr><td>Balance after learning to walk</td><td>Falls to 63% on average (200 episodes per seed)</td><td>Holding still: 69.5% on the same episodes</td></tr>
+<tr><td>Getting up after a fall</td><td>Not learned in three trials: 0% of 300 starts</td><td>–</td></tr></tbody></table>
+<figure><img src="images/walking_seeds.jpg" alt="Results of the three walking seeds"><figcaption>The same method with three training seeds. Slow walking works every time; fast walking, pushes and balance depend on the seed.</figcaption></figure>
+<p><b>Cost:</b> 26 training runs, 21.4 million steps and about 9.5 hours in total. Each used less than 500 MB of memory in the latest runs.</p>
+<p><b>Automatic tests:</b> <code>pytest</code> runs 301 checks (300 pass, 1 is skipped). For example, they check that the robot obeys gravity, that each reward has the right sign, that a loaded network acts exactly as the saved one, and that the mirror rule is exact.</p>
+
+<h2>11. The live simulator</h2>
+<ol><li><b>Python</b> calculates the physics and asks the trained network for an action, 50 times per second.</li>
+<li>It sends the <b>positions</b> of the robot's parts to the browser through a WebSocket, a connection that stays open.</li>
+<li><b>The browser</b> draws them in 3D with Three.js. It never moves the robot by itself.</li>
+<li>The user's actions (push, speed, click on the floor, ball) go back to Python, which checks that they stay within the training limits: at most 0.20 m/s and 4 N.</li></ol>
+<p><b>Side by side</b> shows the untrained, the balancing and the walking network with the same start and the same push. <b>Guided demo</b> plays a tour of about 74 s. It sends the same messages as a user would, so the movements are still live. The page works without internet and can only be opened on this computer.</p>
+
+<h2>12. What is learned, what is not</h2>
+<table><thead><tr><th style="width:42%">Behaviour</th><th>Origin</th></tr></thead><tbody>
+<tr><td>Balancing, stepping, walking, turning</td><td><b>Learned</b> with PPO. Every motor target comes from the network</td></tr>
+<tr><td>Larger turns to the right</td><td><b>Partly:</b> learned left turn, used through the hand-written mirror rule</td></tr>
+<tr><td>Knowing where the ball or target is</td><td><b>Given</b> by the simulator. The robot has no camera</td></tr>
+<tr><td>Slowing down near the target</td><td><b>Fixed rule</b></td></tr>
+<tr><td>New start after a fall</td><td><b>Fixed rule.</b> Getting up was not learned</td></tr>
+<tr><td>Speaking, look of the robot</td><td><b>Fixed</b> sentences that react to real events; decoration</td></tr></tbody></table>
+<p><b>Limits:</b> simulation only, a flat floor and one body. The network knows its exact body speed, which a real robot would have to estimate. Steering was trained with one seed only.</p>
+
+<h2>13. Questions you may be asked</h2>
+<h3>Why reinforcement learning and not a programmed walk?</h3><p>The aim was to study whether walking can come from reward alone. A programmed gait would need exact step timing and would not react by itself to pushes.</p>
+<h3>Why PPO?</h3><p>It works with continuous motor commands, its small safe updates make it stable, and it is widely used for legged robots. We did not compare it with other algorithms.</p>
+<h3>How do you know it is not an animation?</h3><p>Choose "Untrained" in the simulator: same body and same code, but it cannot walk. The page also shows the name and fingerprint of the network file in use. And if you push the robot, it reacts live.</p>
+<h3>Why does balance get worse after learning to walk?</h3><p>The same network is changed for a new task and partly overwrites the old skill. This is known as <b>catastrophic forgetting</b>.</p>
+<h3>Why three seeds?</h3><p>A seed fixes the random numbers of a run. Results differ between seeds, so one run could be luck.</p>
+<h3>What would you do next?</h3><p>Keep balance alive during walking training, vary friction and weight to prepare for the real world, and train the version with sideways hip motors.</p>
+
+<h2>14. Commands</h2>
+<pre><code># set up
+python3 -m venv .venv
+.venv/bin/pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install -e '.[train,sim,dev]'
+
+# live simulator, then open http://localhost:8000   (needs the networks in runs/)
+.venv/bin/python -m bipedal_rl.simulator
+
+# train balance, then walking from the balancing network
+.venv/bin/python -m bipedal_rl.training.train --stage balance --steps 1500000 --sde \
+    --name balance_1
+.venv/bin/python -m bipedal_rl.training.train --stage first_steps --steps 1500000 --sde \
+    --name walk_1 --init-from runs/balance_1 --settings configs/ppo_walk.yaml
+
+# test
+.venv/bin/python -m bipedal_rl.evaluation.evaluate runs/balance_1
+.venv/bin/python -m bipedal_rl.evaluation.walk_test runs/walk_1
+.venv/bin/pytest</code></pre>
+<p><b>Main tools:</b> Python 3.12, MuJoCo 4.2 (physics), Gymnasium 1.4 (environment standard), Stable-Baselines3 2.9 and PyTorch 2.16 (PPO and networks), aiohttp (web server), Three.js 0.188 (3D), Matplotlib (figures), pytest (tests).</p>
+</body></html>
