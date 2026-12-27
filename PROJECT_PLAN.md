@@ -1122,6 +1122,16 @@ All targets and the sign of progress were missed. Training did not improve the s
 
 **Kept:** the flexible robot, the stage, the test, the search and the tested hand-over in the simulator, which stays off.
 
+### 8.15 M7: material for the report (no training)
+
+`scripts/report_data.py` repeats the headline tests on the existing checkpoints, with the same unseen episodes, and saves every trial; `scripts/report_figures.py` draws 13 figures (3 are screenshots) and 10 tables from that and the training logs. Everything is in `report/` (not in Git): `RESULTS.html`, `.md` and `.pdf`, `figures/`, `tables/`, `data/`. All runs are unchanged (checked by hash).
+
+- **The repeated tests agree with the results in Sections 7 and 8** (balance, 20 s walks, steering with and without mirror, all get-up levels).
+- **New observation:** with the mirror, the few missed points lie almost exactly behind the robot (144 to 180 degrees). At 0.20 m/s, told to go straight, the steering policy still ends about 25 degrees off.
+- **Not mentioned before:** `redesign_exploration` and `redesign_capture` ran at 83 to 84 °C on average and reached 91 °C and 88 °C. The first was above the 90 °C limit in one reading; the guard needs 10 s in a row and did not pause. Later runs stayed at or below 72 °C.
+- During the evaluation there was one burst of 44 throttling events (counter 68 to 112), at about the time a fourth process ran beside the three; none in the more than 20 minutes after it, at most 74 °C. One more event came during the test suite.
+- **Planned but not done:** walking without the balance stage (ablation), robust walking (S4), the 8-joint robot. The curriculum is therefore not proven necessary.
+
 ---
 
 ## 9. Milestones and tests
