@@ -54,7 +54,7 @@ svg{width:100%;height:auto;display:block}svg text{font-family:"Noto Sans","DejaV
 <tr><td><code>configs/stages/</code></td><td>One small file per learning task, for example <code>balance</code>, <code>first_steps</code>, <code>steer</code></td><td>Each file lists only what differs from <code>env.yaml</code>, so a stage is easy to understand</td></tr>
 <tr><td><code>scripts/</code></td><td>Tools started by hand: robot viewer, speed test, diagnosis, searches, report figures</td><td>Used for studying and reporting. The trained robot does not need them</td></tr>
 <tr><td><code>tests/</code></td><td>11 files of automatic checks</td><td>A physics or reward mistake could look like "learning". Tests catch it early</td></tr>
-<tr><td><code>runs/</code> *</td><td>One folder per training run: settings, networks, logs</td><td>Every result can be traced back. Too large and changeable for Git</td></tr>
+<tr><td><code>runs/</code> **</td><td>One folder per training run: settings, networks, logs</td><td>Every result can be traced back. Mostly kept out of Git, because it is large and changes often</td></tr>
 <tr><td><code>report/</code> *</td><td>Final figures, tables, raw test data, <code>RESULTS.pdf</code></td><td>Generated from <code>runs/</code>, so it can be made again</td></tr>
 <tr><td><code>docs/</code></td><td>This guide</td><td>Explains the project to a reader</td></tr>
 <tr><td><code>.venv/</code> *</td><td>The project's own Python installation</td><td>Nothing is installed on the whole computer</td></tr>
@@ -62,7 +62,7 @@ svg{width:100%;height:auto;display:block}svg text{font-family:"Noto Sans","DejaV
 <tr><td><code>README.md</code></td><td>Short introduction and commands</td><td>First thing a visitor reads</td></tr>
 <tr><td><code>pyproject.toml</code>, <code>requirements.lock</code></td><td>Needed packages, and their exact versions</td><td>Someone else can build the same setup</td></tr>
 </tbody></table>
-<p>* Not in Git, so not in an online copy of the repository. Without <code>runs/</code>, the simulator has no trained networks to load.</p>
+<p>* Not in Git, so not in the online copy.<br>** The online copy contains only what the simulator needs: the three trained networks, the untrained one, their settings and small logs. The other runs stay on the author's computer.</p>
 
 <h3>Inside one run folder</h3>
 <table><thead><tr><th style="width:30%">File</th><th>Purpose</th></tr></thead><tbody>
@@ -255,12 +255,14 @@ return observation, sum(parts.values()), terminated, truncated, info</code></pre
 <h3>What would you do next?</h3><p>Keep balance alive during walking training, vary friction and weight to prepare for the real world, and train the version with sideways hip motors.</p>
 
 <h2>14. Commands</h2>
-<pre><code># set up
+<pre><code># download and set up (Linux, Python 3.12 or newer, about 1.5 GB)
+git clone https://github.com/AliSaleem7542/BipedalLocomotionRL.git
+cd BipedalLocomotionRL
 python3 -m venv .venv
 .venv/bin/pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
 .venv/bin/pip install -e '.[train,sim,dev]'
 
-# live simulator, then open http://localhost:8000   (needs the networks in runs/)
+# live simulator with the trained networks, then open http://localhost:8000
 .venv/bin/python -m bipedal_rl.simulator
 
 # train balance, then walking from the balancing network

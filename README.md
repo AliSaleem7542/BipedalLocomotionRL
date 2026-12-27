@@ -8,11 +8,39 @@ See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the design and roadmap.
 
 Standing still on a flat floor needs no learning: the motors hold a pose. That is why every result is compared with holding still.
 
-## Setup
+## Run the simulator on your computer
+
+You need Linux, Python 3.12 or newer, Git and about 1.5 GB of free space. No graphics card is needed for the physics or the network.
+The trained networks are included.
+
+**1. Download and install (once)**
 
 ```bash
+git clone https://github.com/AliSaleem7542/BipedalLocomotionRL.git
+cd BipedalLocomotionRL
 python3 -m venv .venv
 .venv/bin/pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install -e '.[train,sim]'
+```
+
+If `python3 -m venv` fails on Ubuntu or Pop!_OS, run `sudo apt install python3-venv` first.
+
+**2. Start it**
+
+```bash
+.venv/bin/python -m bipedal_rl.simulator
+```
+
+**3. Open http://localhost:8000 in a browser.** Press **G** for the guided demo, **S** for the side-by-side comparison, or click the
+floor to make the robot walk there. **Ctrl+C** in the terminal stops the simulator.
+
+Windows and macOS are untested. On Windows, try WSL (Linux inside Windows).
+
+## Setup for development
+
+As above, but also install the test tools:
+
+```bash
 .venv/bin/pip install -e '.[train,sim,dev]'
 ```
 
