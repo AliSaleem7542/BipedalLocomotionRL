@@ -2,6 +2,25 @@
 __pycache__/
 *.egg-info/
 .pytest_cache/
-runs/
+# Training runs stay local, except what the simulator loads (configs/simulator.yaml).
+/runs/*
+!/runs/steer_trial1_500k/
+!/runs/walk_trial_500k/
+!/runs/walk_trial[2-5]_500k/
+!/runs/exploration_1500k/
+!/runs/redesign_exploration/
+/runs/*/*
+!/runs/steer_trial1_500k/config.json
+!/runs/walk_trial5_500k/config.json
+!/runs/exploration_1500k/config.json
+!/runs/walk_trial*_500k/evaluations.csv
+!/runs/exploration_1500k/evaluations.csv
+!/runs/redesign_exploration/evaluations.csv
+!/runs/steer_trial1_500k/checkpoints/
+!/runs/walk_trial5_500k/checkpoints/
+!/runs/exploration_1500k/checkpoints/
+/runs/*/checkpoints/*
+!/runs/*/checkpoints/best.zip
+!/runs/exploration_1500k/checkpoints/step_000000000.zip
 MUJOCO_LOG.TXT
 report/

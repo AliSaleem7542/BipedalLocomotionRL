@@ -1,0 +1,319 @@
+{
+  "stage": "first_steps",
+  "seed": 0,
+  "env": {
+    "action_scale": {
+      "hip_roll": 0.25,
+      "hip_pitch": 0.5,
+      "knee": 0.5,
+      "ankle": 0.5
+    },
+    "observation": {
+      "clip": 5.0,
+      "scale": {
+        "command": 4.0,
+        "linear_velocity": 2.0,
+        "angular_velocity": 0.25,
+        "joint_velocity": 0.1
+      }
+    },
+    "contact_threshold": 0.5,
+    "episode_seconds": 10.0,
+    "command": {
+      "speed": [
+        0.1,
+        0.1
+      ],
+      "stand_probability": 0.0
+    },
+    "reset_noise": {
+      "joint_pos": 0.05,
+      "joint_vel": 0.1,
+      "tilt": 2.0,
+      "velocity": 0.05
+    },
+    "curriculum": {
+      "levels": [
+        {
+          "command": {
+            "speed": [
+              0.05,
+              0.1
+            ],
+            "stand_probability": 0.2
+          }
+        },
+        {
+          "command": {
+            "speed": [
+              0.08,
+              0.12
+            ],
+            "stand_probability": 0.1
+          },
+          "push": {
+            "force": [
+              0.5,
+              1.0
+            ]
+          }
+        },
+        {
+          "command": {
+            "speed": [
+              0.1,
+              0.15
+            ],
+            "stand_probability": 0.1
+          },
+          "push": {
+            "force": [
+              1.0,
+              2.0
+            ]
+          }
+        },
+        {
+          "command": {
+            "speed": [
+              0.05,
+              0.2
+            ],
+            "stand_probability": 0.25
+          },
+          "push": {
+            "force": [
+              1.0,
+              3.0
+            ]
+          }
+        }
+      ],
+      "start_level": 4,
+      "episodes": 40,
+      "min_survival": 0.8,
+      "min_speed_ratio": 0.5,
+      "min_steps": 5,
+      "min_alternation": 0.8
+    },
+    "push": {
+      "force": [
+        0.0,
+        0.0
+      ],
+      "duration": 0.1,
+      "interval": [
+        2.0,
+        4.0
+      ]
+    },
+    "reward": {
+      "tolerance": {
+        "velocity": 0.1,
+        "upright": 0.2236,
+        "height": 0.02,
+        "support_time": 0.35,
+        "capture": 0.02,
+        "joint_limit": 0.9
+      },
+      "weights": {
+        "alive": 0.5,
+        "upright": 0.5,
+        "height": 0.2,
+        "tilt_rate": -0.02,
+        "capture_point": 1.0,
+        "forward_velocity": 1.0,
+        "progress": 0.0,
+        "speed_match": 1.5,
+        "lateral_velocity": -1.0,
+        "yaw_rate": -0.05,
+        "heading_drift": -4.0,
+        "single_support": 1.5,
+        "foot_slip": -10.0,
+        "energy": -0.02,
+        "torque": -0.1,
+        "action_change": -0.01,
+        "joint_limit": -1.0,
+        "fall": -2.0
+      }
+    }
+  },
+  "robot": {
+    "variant": {
+      "hip_roll": false,
+      "planar": false
+    },
+    "torso": {
+      "size": [
+        0.08,
+        0.09,
+        0.1
+      ],
+      "mass": 0.5
+    },
+    "leg": {
+      "hip_spacing": 0.05,
+      "thigh": {
+        "length": 0.055,
+        "radius": 0.011,
+        "mass": 0.05
+      },
+      "shank": {
+        "length": 0.055,
+        "radius": 0.009,
+        "mass": 0.04
+      }
+    },
+    "foot": {
+      "size": [
+        0.075,
+        0.045,
+        0.012
+      ],
+      "mass": 0.06,
+      "forward_offset": 0.005,
+      "ankle_height": 0.02
+    },
+    "joints": {
+      "hip_roll": {
+        "range": [
+          -20,
+          20
+        ],
+        "nominal": 0
+      },
+      "hip_pitch": {
+        "range": [
+          -60,
+          60
+        ],
+        "nominal": 15
+      },
+      "knee": {
+        "range": [
+          0,
+          100
+        ],
+        "nominal": 30
+      },
+      "ankle": {
+        "range": [
+          -45,
+          45
+        ],
+        "nominal": 15
+      }
+    },
+    "motor": {
+      "kp": 3.0,
+      "kd": 0.1,
+      "max_torque": 0.4,
+      "armature": 0.002
+    },
+    "physics": {
+      "timestep": 0.004,
+      "control_period": 0.02,
+      "gravity": 9.81,
+      "friction": 1.0
+    },
+    "fall": {
+      "min_height_fraction": 0.6,
+      "max_tilt": 50
+    },
+    "appearance": {
+      "shell": [
+        0.93,
+        0.94,
+        0.96,
+        1
+      ],
+      "frame": [
+        0.16,
+        0.18,
+        0.22,
+        1
+      ],
+      "accent": [
+        0.98,
+        0.62,
+        0.12,
+        1
+      ],
+      "eye": [
+        0.05,
+        0.06,
+        0.08,
+        1
+      ]
+    }
+  },
+  "ppo": {
+    "envs": 4,
+    "torch_threads": 1,
+    "steps_per_env": 2048,
+    "minibatch": 512,
+    "epochs": 5,
+    "learning_rate": 0.0003,
+    "learning_rate_final": 0.0001,
+    "critic_warmup_steps": 24576,
+    "initial_action_std": null,
+    "target_kl": 0.02,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "entropy_coef": 0.0,
+    "hidden_layers": [
+      128,
+      128
+    ],
+    "log_std_init": -1.0,
+    "sde": {
+      "enabled": true,
+      "hold_steps": 5,
+      "log_std_init": -2.15
+    },
+    "checkpoint_every": 100000,
+    "keep_checkpoints": 3,
+    "eval_every": 50000,
+    "eval_episodes": 100,
+    "push_validation": {
+      "forces": [
+        2.0,
+        3.0
+      ],
+      "directions": [
+        "forward",
+        "left",
+        "backward",
+        "right"
+      ],
+      "walking": true
+    },
+    "early_stopping": {
+      "patience": 0,
+      "min_survival_gain": 0.03
+    },
+    "guard": {
+      "max_temperature": 90,
+      "sustained_seconds": 10,
+      "min_pause_seconds": 60,
+      "resume_below": 65,
+      "max_pauses": 3,
+      "min_available_mib": 500
+    }
+  },
+  "git_commit": "91793566013777cdc003719492a71a87f3b649df",
+  "uncommitted_changes": false,
+  "versions": {
+    "python": "3.12.3",
+    "mujoco": "4.2.0",
+    "gymnasium": "1.4.0",
+    "stable-baselines3": "2.9.2",
+    "torch": "2.16.0+cpu",
+    "numpy": "2.5.5"
+  },
+  "init": {
+    "checkpoint": "runs/walk_trial4_500k/checkpoints/best.zip",
+    "sha256": "398fa8759de5"
+  }
+}
