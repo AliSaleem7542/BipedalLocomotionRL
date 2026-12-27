@@ -878,6 +878,23 @@ Chosen checkpoints (best level-4 validation reward, the rule fixed in advance): 
 - **Possible causes of the balance loss, not tested:** level 4 pushes only up to 3 N, while the balance task goes to 4 N; only 25% of its episodes are standing; one network has to do both tasks without being told more than the commanded speed.
 - Every seed is reported; earlier runs are unchanged (checked by hash).
 
+### 7.24 M7: walking without the balance stage (ablation), set up before training
+
+**Question:** does learning to balance first help the robot learn to walk? Three runs, one after the other, exactly like
+`walk_seed0`–`2` (7.20) except that the network starts untrained instead of from a balancing policy:
+
+`train --stage first_steps --name scratch_seedN --seed N --steps 1500000 --sde --settings configs/ppo_walk.yaml --eval-every 100000 --cool-below 60`
+
+- **Same in both groups:** rewards, four levels and their promotion rule, PPO settings, 1.5 M walking steps, seeds 0–2, choice of the best checkpoint, test episodes (7.21, 7.23).
+- **Compared, for every seed whatever the outcome:** the level reached and when; the 0.10 m/s targets of 7.20 (survival, speed, alternation, turn); the walking criteria of Section 9 (20 s at 0.20 m/s); the balance task; pushes while walking.
+- **Main measure:** how many seeds pass all four 0.10 m/s targets. With the balance stage: 3 of 3.
+  - 0 or 1 of 3 from scratch: the balance stage helps, at this number of walking steps.
+  - 3 of 3 from scratch: it is not needed for slow walking, and the report must say so.
+  - 2 of 3: undecided.
+- **Known limit:** the walking steps are equal, not the total. With the balance stage the robot had about 3 M steps in all, from scratch 1.5 M. So a failure from scratch may also mean "too little training"; only a longer run could tell. A success from scratch is not affected by this.
+- **Checked first:** the first 49,152 steps of `walk_seed0`, repeated with today's code, give exactly the same learning log, so code added since then does not affect the comparison.
+- Three seeds are few: only a large difference can be seen. No seed is repeated, extended or replaced, and no setting is changed in between.
+
 ---
 
 ## 8. Interactive simulator
