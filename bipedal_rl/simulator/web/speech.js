@@ -26,10 +26,14 @@ export class Speech {
     if (now - (this.last[kind] ?? -1e9) < 1000 * (REST[kind] ?? 0.5)) return;
     this.last[kind] = now;
     this.count[kind] = (this.count[kind] ?? -1) + 1;
-    const text = LINES[kind][this.count[kind] % LINES[kind].length];
+    this.tell(LINES[kind][this.count[kind] % LINES[kind].length]);
+  }
+
+  tell(text) {
+    const now = performance.now();
     this.bubble.textContent = text;
     this.bubble.hidden = false;
-    this.talkUntil = now + 350 + 45 * text.length;
+    this.talkUntil = now + 350 + 55 * text.length;
     this.until = this.talkUntil + 900;
     if (this.sound && navigator.userActivation?.hasBeenActive) this.speak(text);
   }

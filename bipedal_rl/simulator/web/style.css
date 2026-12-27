@@ -110,6 +110,38 @@ input:disabled { opacity: 0.35; }
   padding: 10px 16px; border-radius: 10px; font-weight: 600; max-width: min(420px, 90vw); text-align: center;
 }
 
+/* The view: one robot or side by side, and the guided demo. */
+#demo { width: 100%; background: var(--beak); color: #1d1304; font-weight: 600; margin-bottom: 8px; }
+#modes { display: grid; grid-template-columns: 1fr 1fr; background: var(--raised); border-radius: 8px; margin-bottom: 16px; }
+#modes button { background: none; padding: 7px 0; }
+#modes [aria-checked=true] { background: var(--line); font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--beak); }
+body:not(.comparing) .when-comparing { display: none; }
+.comparing .left > :not(#demo, #modes, .when-comparing), .comparing .right, .comparing #hint,
+.comparing #speed-group, .comparing :is(#follow, #objects, #chase, #shapes, #voice) { display: none; }
+#compare-list { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 14px; }
+#compare-list li { display: grid; padding-left: 12px; border-left: 3px solid #7d8a8c; }
+#compare-list li:nth-child(2) { border-color: #14a89e; }
+#compare-list li:nth-child(3) { border-color: #e98a2a; }
+.when-comparing p + p { margin-top: 8px; }
+.tag {
+  position: fixed; left: 0; top: 0; display: grid; text-align: center; padding: 6px 12px; border-radius: 10px;
+  background: var(--panel); pointer-events: none; white-space: nowrap; font-size: 15px;
+}
+.tag span { font-size: 13px; color: var(--quiet); }
+.tag[data-state=fell] span { color: #ff8f7a; font-weight: 600; }
+.tag[data-state=up] span { color: #6fdca4; font-weight: 600; }
+
+#caption { display: none; }
+.presenting :is(.left, .right, .controls, #hint) { display: none; }
+.presenting #caption {
+  display: flex; align-items: center; gap: 12px; overflow: hidden; padding: 16px 20px 20px;
+  left: 50%; bottom: var(--gap); transform: translateX(-50%); width: min(860px, calc(100vw - 2 * var(--gap)));
+}
+#caption div { flex: 1; }
+#caption h1 { font-size: 24px; margin: 2px 0; text-wrap: balance; }
+#caption #demo-note { font-size: 16px; }
+#caption i { position: absolute; left: 0; bottom: 0; width: 100%; height: 4px; background: var(--beak); transform-origin: left; transform: scaleX(0); }
+
 /* Low windows: the measurements that can be seen on the robot itself go first. */
 @media (max-height: 760px) and (min-width: 1001px) { .right dl { order: -1; } .left, .right { padding: 12px 14px; } .right { gap: 12px; } }
 
@@ -122,6 +154,10 @@ input:disabled { opacity: 0.35; }
   .left, .right { order: 1; }
   #training-chart { max-width: 320px; }
   #message { z-index: 2; }
+  .presenting #scene { height: 60dvh; }
+  .tag { z-index: 2; padding: 4px 8px; font-size: 13px; }
+  #caption div { flex-basis: 100%; }
+  .presenting #caption { flex-wrap: wrap; transform: none; width: auto; position: relative; left: auto; bottom: auto; }
   #hint { position: static; transform: none; text-align: center; margin-top: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { button:active { transform: none; } }

@@ -9,6 +9,8 @@ const FLOOR = 0x0c1719, LEFT = 0x338ced, RIGHT = 0xe76624;
 const SCALE = 10;              // the robot is 25 cm tall; larger units suit shadows better
 const GRID = 0.5;              // m covered by one tile of the floor texture
 const PRINTS = 240;            // footprints kept
+const LANE = 0.42;             // m between the robots of the comparison; only in the picture
+const SCARVES = [0x7d8a8c, 0x0f8f87, 0xd2700a];
 // Marks are smaller than the foot: its steps are shorter than its feet, so whole prints would overlap.
 const FOOT = [0.005, 0.010, 0.013];      // forward offset, half length, half width
 
@@ -48,9 +50,13 @@ export class RobotScene {
 
     this.addLights();
     this.addFloor();
+    this.model = model;
     this.addRobot(model);
+    this.others = null;            // the robots of the comparison, once it is opened
+    this.comparing = false;
     this.addFootprints();
-    this.addArrow();
+    this.arrow = this.makeArrow();
+    this.world.add(this.arrow);
     this.addGoal();
     this.watchClicks();
     new ResizeObserver(() => this.resize()).observe(canvas);
@@ -133,16 +139,54 @@ export class RobotScene {
     this.world.add(this.prints);
   }
 
-  addArrow() {
+  makeArrow() {
     const material = new THREE.MeshBasicMaterial({ color: 0xfa9e1f });
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 1, 12), material);
     const head = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.028, 20), material);
     shaft.rotation.z = head.rotation.z = -Math.PI / 2;     // along +x
-    this.arrow = new THREE.Group();
-    this.arrow.add(shaft, head);
+    const arrow = new THREE.Group();
+    arrow.add(shaft, head);
+    arrow.visible = false;
+    return arrow;
+  }
+
+  // -- the comparison: several robots next to each other, seen from the front ------
+  setComparing(on) {
+    if (on === this.comparing) return;
+    this.comparing = on;
+    this.others ??= SCARVES.map((scarf, i) => {
+      const group = new THREE.Group(), arrow = this.makeArrow();
+      const names = this.model.bodies.filter((name) => /^(torso|left_|right_)/.test(name));
+      const bodies = names.map(() => new THREE.Group());
+      group.position.y = (i - 1) * LANE;
+      group.add(...bodies, arrow);
+      this.world.add(group);
+      dressRobot(Object.fromEntries(names.map((name, n) => [name, bodies[n]])), scarf);
+      return { group, bodies, arrow, torso: bodies[names.indexOf("torso")] };
+    });
+    for (const o of this.others) o.group.visible = on;
+    for (const body of this.bodies) body.visible = false;      // until its next pose
     this.arrow.visible = false;
-    this.world.add(this.arrow);
-    this.arrowUntil = 0;
+    this.goal.visible = false;
+    if (on) this.view = [this.camera.position.clone().sub(this.controls.target), this.controls.target.y];
+    const target = this.controls.target, far = Math.max(1, 1.6 / this.camera.aspect);
+    const from = on ? new THREE.Vector3(18.5, 4.6, 2.2).multiplyScalar(far) : this.view[0];
+    target.set(on ? 0 : this.torso.position.x * SCALE, on ? 1.2 : this.view[1], on ? 0 : -this.torso.position.y * SCALE);
+    this.camera.position.copy(target).add(from);
+    [this.scene.fog.near, this.scene.fog.far] = on ? [20 * far, 45 * far] : [9, 32];
+    const wide = on ? 8 : 3;
+    Object.assign(this.sun.shadow.camera, { left: -wide, right: wide }).updateProjectionMatrix();
+    this.controls.maxDistance = on ? 22 * far : 22;
+    this.resize();
+  }
+
+  setPoses(a, b, mix) {
+    this.others.forEach(({ bodies }, i) => move(bodies, a[i].poses, b[i].poses, mix));
+  }
+
+  headsOnScreen() {
+    // At one height, also above a robot that lies on the floor.
+    return this.others.map(({ group, torso }) => this.onScreen(group, torso.position.x, torso.position.y, 0.28));
   }
 
   // The simple shapes that carry the mass and touch things, over a faded robot.
@@ -208,31 +252,26 @@ export class RobotScene {
   }
 
   // The real push lasts 0.1 s, too short to notice, so the arrow stays a little longer.
-  showPush([x, y]) {
+  showPush([x, y], arrow = this.arrow) {
     const force = Math.hypot(x, y), length = 0.02 + 0.02 * force;
-    this.arrow.rotation.z = Math.atan2(y, x);
-    this.arrow.children[0].scale.y = length;
-    this.arrow.children[0].position.x = -0.075 - length / 2;
-    this.arrow.children[1].position.x = -0.065;
-    this.arrow.visible = true;
-    this.arrowUntil = performance.now() + 450;
+    arrow.rotation.z = Math.atan2(y, x);
+    arrow.children[0].scale.y = length;
+    arrow.children[0].position.x = -0.075 - length / 2;
+    arrow.children[1].position.x = -0.065;
+    arrow.visible = true;
+    arrow.userData.until = performance.now() + 450;
   }
 
   // Two frames' poses and how far (0 to 1) the moment to draw lies between them.
   setPose(a, b, mix) {
-    const q = new THREE.Quaternion();
-    this.bodies.forEach((body, n) => {
-      const p = a[n], r = b[n];
-      body.visible = !!(p && r);       // the objects may have been taken away
-      if (!body.visible) return;
-      body.position.set(p[0], p[1], p[2]).lerp(q0.set(r[0], r[1], r[2]), mix);
-      body.quaternion.set(p[4], p[5], p[6], p[3]).slerp(q.set(r[4], r[5], r[6], r[3]), mix);
-    });
+    move(this.bodies, a, b, mix);
   }
 
   // Where the top of the head is on the screen, in pixels.
-  headOnScreen() {
-    const v = this.torso.localToWorld(new THREE.Vector3(0.01, 0, 0.115)).project(this.camera);
+  headOnScreen() { return this.onScreen(this.torso, 0.01, 0, 0.115); }
+
+  onScreen(body, x, y, z) {
+    const v = body.localToWorld(new THREE.Vector3(x, y, z)).project(this.camera);
     return [(v.x + 1) / 2 * this.canvas.clientWidth, (1 - v.y) / 2 * this.canvas.clientHeight];
   }
 
@@ -240,7 +279,12 @@ export class RobotScene {
     // Decoration, like the rest of the look: the beak is not part of the physics.
     const open = this.talking ? 0.16 + 0.16 * Math.sin(performance.now() / 45) : 0;
     this.jaw.rotation.y += (open - this.jaw.rotation.y) * 0.4;
-    const p = this.torso.position;
+    const p = this.torso.position.clone();
+    if (this.comparing) {           // follow the middle of the group
+      const middle = (values) => (Math.min(...values) + Math.max(...values)) / 2;
+      p.set(middle(this.others.map((o) => o.torso.position.x)),
+        middle(this.others.map((o) => o.group.position.y + o.torso.position.y)), 0);
+    }
     this.floor.position.set(Math.round(p.x / GRID) * GRID, Math.round(p.y / GRID) * GRID, 0);
     const x = p.x * SCALE, z = -p.y * SCALE;
     this.sun.position.set(x + 3, 8, z + 4);
@@ -250,9 +294,10 @@ export class RobotScene {
       target.x += dx; target.z += dz;
       this.camera.position.x += dx; this.camera.position.z += dz;
     }
-    if (this.arrow.visible) {
-      this.arrow.position.copy(p);
-      this.arrow.visible = performance.now() < this.arrowUntil;
+    for (const { arrow, torso } of [this, ...(this.others ?? [])]) {
+      if (!arrow.visible) continue;
+      arrow.position.copy(torso.position);
+      arrow.visible = performance.now() < arrow.userData.until;
     }
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
@@ -264,13 +309,26 @@ export class RobotScene {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // Leave room for the control bar that covers the bottom of a wide window.
-    if (w > 1000) this.camera.setViewOffset(w, h, 0, h * 0.05, w, h);
+    // The comparison is wide: move it out from behind the panel on the left.
+    const aside = this.comparing && !this.presenting ? -110 : 0;
+    if (w > 1000) this.camera.setViewOffset(w, h, aside, h * 0.05, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
   }
 }
 
 const q0 = new THREE.Vector3();
+
+function move(bodies, a, b, mix) {
+  const q = new THREE.Quaternion();
+  bodies.forEach((body, n) => {
+    const p = a[n], r = b[n];
+    body.visible = !!(p && r);       // the objects may have been taken away
+    if (!body.visible) return;
+    body.position.set(p[0], p[1], p[2]).lerp(q0.set(r[0], r[1], r[2]), mix);
+    body.quaternion.set(p[4], p[5], p[6], p[3]).slerp(q.set(r[4], r[5], r[6], r[3]), mix);
+  });
+}
 
 const BLOCKS = [0x00a888, 0x9887ef, 0xe24d8b];
 let blocks = 0;

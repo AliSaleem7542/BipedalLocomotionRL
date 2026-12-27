@@ -6,6 +6,9 @@ GET /               the page
 GET /api/setup      the robot's shapes, the controllers and their checkpoints
 GET /api/history    evaluations recorded while the policies were trained
 GET /ws             WebSocket: frames out (50 per second), the user's actions in
+
+It shows one robot (Simulation) or several side by side (Comparison). The guided demo
+only sends the same messages as a user would, at fixed moments (demo.py).
 """
 import asyncio
 import csv
@@ -21,9 +24,12 @@ from ..envs.config import CONFIG_DIR
 from ..evaluation.evaluate import policy_controller, zero_controller
 from ..evaluation.mirror import mirrored_controller
 from ..robot.config import without_ranges
+from .comparison import Comparison
+from .demo import Demo
 from .simulation import Controller, GetUp, Simulation
 
 WEB = Path(__file__).parent / "web"
+MEASURED = runs.RUNS_DIR.parent / "report" / "data" / "side_by_side.csv"
 MIN_STEPS = 5                     # per 10 s, as for promotion in configs/env.yaml
 RATES = (0.1, 0.25, 0.5, 1.0)     # simulated seconds per real second
 
@@ -102,9 +108,27 @@ def load_history(settings: dict, runs_dir=runs.RUNS_DIR) -> dict:
     return result
 
 
+def load_measured(about: list, path=MEASURED) -> dict:
+    """{"direction force": {robot: [stayed up, rounds]}} from scripts/side_by_side.py,
+    if it was run, and only for the checkpoints that are in use now."""
+    hashes, result = {p["id"]: p.get("hash") for p in about}, {}
+    if path.exists():
+        with path.open(newline="") as f:
+            for r in csv.DictReader(f):
+                if hashes.get(r["robot"]) == r["hash"]:
+                    result.setdefault(f"{r['direction']} {float(r['force']):g}", {})[r["robot"]] = [
+                        int(r["stayed_up"]), int(r["rounds"])]
+    return result
+
+
 class Server:
-    def __init__(self, simulation: Simulation, setup: dict, history: dict):
+    def __init__(self, simulation: Simulation, setup: dict, history: dict,
+                 comparison: Comparison | None = None, chapters=()):
         self.sim = simulation
+        self.comparison = comparison
+        self.comparing = False
+        self.chapters = chapters
+        self.demo: Demo | None = None
         self.setup = setup
         self.history = history
         self.rate = 1.0
@@ -147,15 +171,26 @@ class Server:
                 await self._wake.wait()
                 due = clock()
                 continue
-            self.sim.step()
+            self.advance()
             self._broadcast()
             due += self.sim.dt / self.rate
             if clock() - due > 0.25:                # fell behind: do not rush to catch up
                 due = clock()
             await asyncio.sleep(max(0.0, due - clock()))
 
+    @property
+    def shown(self):
+        return self.comparison if self.comparing else self.sim
+
+    def advance(self):
+        """One control period (20 ms) of whatever is shown."""
+        if self.demo and not self.demo.step():
+            self._end_demo()
+        self.shown.step()
+
     def _broadcast(self):
-        text = json.dumps(self.sim.frame() | {"rate": self.rate, "paused": self.paused})
+        text = json.dumps(self.shown.frame() | {
+            "rate": self.rate, "paused": self.paused, "demo": self.demo and self.demo.frame()})
         for queue in self.clients:
             if queue.full():                        # a slow browser skips old frames
                 queue.get_nowait()
@@ -165,7 +200,40 @@ class Server:
     def handle(self, message: dict):
         """Apply one message. Raises ValueError, KeyError or TypeError if it is not valid."""
         kind = message["type"]
-        if kind == "policy":
+        if kind == "demo":
+            self._end_demo()
+            if message["on"]:
+                self._begin_demo()
+        elif self.demo and kind not in ("pause", "rate"):
+            raise ValueError("the guided demo is running")    # a stray click must not spoil it
+        else:
+            self._apply(message)
+        self._broadcast()                           # also while paused
+        self._wake.set()
+
+    def _apply(self, message: dict):
+        kind = message["type"]
+        if kind == "pause":
+            self.paused = bool(message["on"])
+        elif kind == "rate":
+            if message["value"] not in RATES:
+                raise ValueError(f"rate must be one of {RATES}")
+            self.rate = message["value"]
+        elif kind == "compare":
+            if not self.comparison:
+                raise ValueError("nothing to compare")
+            self.comparing = bool(message["on"])
+            if self.comparing:
+                self.comparison.clear()
+                self.comparison.reset()
+        elif self.comparing:
+            if kind == "push":
+                self.comparison.push(message["direction"], message["force"])
+            elif kind == "reset":
+                self.comparison.reset()
+            else:
+                raise ValueError(f"{kind!r} does nothing in the comparison")
+        elif kind == "policy":
             self.sim.select(message["id"])
         elif kind == "command":
             self.sim.set_command(message["speed"])
@@ -181,16 +249,38 @@ class Server:
             self.sim.place_ball(message["x"], message["y"])
         elif kind == "reset":
             self.sim.reset()
-        elif kind == "pause":
-            self.paused = bool(message["on"])
-        elif kind == "rate":
-            if message["value"] not in RATES:
-                raise ValueError(f"rate must be one of {RATES}")
-            self.rate = message["value"]
         else:
             raise ValueError(f"unknown message {kind!r}")
-        self._broadcast()                           # also while paused
-        self._wake.set()
+
+    # -- the guided demo -------------------------------------------------------
+    def _begin_demo(self):
+        if not self.chapters:
+            raise ValueError("there is no demo")
+        sim = self.sim
+        self._before = (sim.selected, sim.command, sim.objects, sim.seed, self.comparing)
+        self.paused, self.rate = False, 1.0
+        self.demo = Demo(self.chapters, self.sim.dt, self._set_scene, self._apply)
+
+    def _set_scene(self, chapter: dict):
+        """Every chapter begins from its own fixed start, so the demo repeats exactly."""
+        self.comparing = chapter.get("compare", False)
+        if self.comparing:
+            self.comparison.clear()
+            self.comparison.seed = chapter["seed"] - 1       # its first push adds one
+        else:
+            self._show(chapter["policy"], chapter.get("speed", 0.0), chapter.get("objects", False), chapter["seed"])
+
+    def _show(self, policy, command, objects, seed):
+        self.sim.seed, self.sim.command, self.sim.chasing = seed, command, False
+        self.sim._use(objects and self.sim.has_objects)
+        self.sim.select(policy)
+
+    def _end_demo(self):
+        """Back to what the user had chosen before."""
+        if self.demo:
+            self.demo = None
+            *chosen, self.comparing = self._before
+            self._show(*chosen)
 
     async def _socket(self, request):
         # Other websites open in the same browser must not control the simulator.
@@ -243,5 +333,10 @@ def build(settings: dict | None = None, runs_dir=runs.RUNS_DIR, seed=0) -> Serve
         get_up, config, about_get_up = load_get_up(settings["get_up"], config, runs_dir)
     simulation = Simulation(config, controllers, seed, settings.get("objects", ()), get_up)
     simulation.set_command(0.15)
-    setup = {"model": simulation.model(), "policies": about, "get_up": about_get_up, "rates": RATES}
-    return Server(simulation, setup, load_history(settings["policies"], runs_dir))
+    comparison = None
+    if s := settings.get("compare"):
+        comparison = Comparison(config, {name: controllers[name] for name in s["robots"]}, s["speed"], seed)
+    chapters = settings.get("demo", ())
+    setup = {"model": simulation.model(), "policies": about, "get_up": about_get_up, "rates": RATES,
+             "compare": s and s | {"measured": load_measured(about)}, "demo": sum(c["seconds"] for c in chapters)}
+    return Server(simulation, setup, load_history(settings["policies"], runs_dir), comparison, chapters)

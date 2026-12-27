@@ -13,6 +13,18 @@
 <canvas id="scene" aria-label="3D view of the robot. Drag to turn the view, scroll to zoom."></canvas>
 
 <aside class="panel left" aria-label="Controller">
+  <button id="demo" title="G">Guided demo</button>
+  <div id="modes" role="radiogroup" aria-label="View" title="S">
+    <button id="one" role="radio" aria-checked="true">One robot</button>
+    <button id="several" role="radio" aria-checked="false">Side by side</button>
+  </div>
+  <div class="when-comparing">
+    <h1>Before and after learning</h1>
+    <p id="compare-push"></p>
+    <ul id="compare-list"></ul>
+    <p class="quiet">Every round: same start, same push. Press a push arrow for the next one.</p>
+    <p id="compare-asked" class="quiet"></p>
+  </div>
   <h1>Who controls the robot</h1>
   <div id="policies" role="radiogroup" aria-label="Controller"></div>
   <p id="checkpoint"></p>
@@ -45,10 +57,22 @@
   </dl>
 </aside>
 
+<div id="tags" class="when-comparing"></div>
 <p id="bubble" aria-live="off" hidden></p>
 <p id="message" role="status" hidden></p>
 
 <p id="hint"></p>
+
+<section id="caption" class="panel" aria-label="Guided demo">
+  <div>
+    <p class="quiet"><span id="demo-step"></span> · Live physics and trained policies; the demo uses the same starts every time</p>
+    <h1 id="demo-title"></h1>
+    <p id="demo-note"></p>
+  </div>
+  <button id="demo-pause" title="Space">Pause</button>
+  <button id="demo-stop" title="Escape">Stop demo</button>
+  <i id="demo-progress"></i>
+</section>
 
 <div class="panel controls" aria-label="Controls">
   <div class="group" id="speed-group">

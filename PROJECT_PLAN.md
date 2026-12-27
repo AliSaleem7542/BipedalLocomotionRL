@@ -1132,6 +1132,29 @@ All targets and the sign of progress were missed. Training did not improve the s
 - During the evaluation there was one burst of 44 throttling events (counter 68 to 112), at about the time a fourth process ran beside the three; none in the more than 20 minutes after it, at most 74 °C. One more event came during the test suite.
 - **Planned but not done:** walking without the balance stage (ablation), robust walking (S4), the 8-joint robot. The curriculum is therefore not proven necessary.
 
+### 8.16 Side-by-side comparison and guided demo (done 2026-12-27, no training)
+
+**Comparison** (`simulator/comparison.py`): untrained, balancing and walking policies, each in its own physics.
+Every round: same start, and the same 0.1 s push in the same world direction 1.5 s later. Whoever has not fallen
+5 s after it stayed up. Untrained and walking are asked for 0.10 m/s, balancing to stand.
+
+Stayed up, of 50 rounds each (`scripts/side_by_side.py`, seeds from 400,001; shown on the page):
+
+| Push | Untrained | Balancing | Walking |
+|---|---|---|---|
+| 2 N, all four sides | 200/200 | 200/200 | 200/200 |
+| 3 N forward / backward / left / right | 50 / 0 / 50 / 50 | 48 / 50 / 50 / 50 | 49 / 50 / 26 / 31 |
+| 4 N forward / backward / left / right | 0 / 0 / 0 / 1 | 47 / 49 / 46 / 48 | 35 / 16 / 4 / 13 |
+
+- Balancing is clearly better at 4 N. At 2 N there is no difference, so a gentle push shows nothing.
+- **At 3 N from the side the walking policy is worse than the untrained one**: more evidence for the forgetting in 8.15.
+- These pushes hit a robot that has just started, at one fixed moment. They are not the balance test of 8.15.
+
+**Guided demo** (`simulator/demo.py`, timeline in `configs/simulator.yaml`): 74 s, six chapters. It only sends messages
+a user could send; policies and physics run live. Fixed starts make it repeat exactly. The two push rounds use starts
+with the most frequent outcome for each robot, one of them showing the walking robot fall. Over 30 other starts the ball
+was kicked in all 30 and the robot never fell, neither chasing (25 s) nor walking (14 s). The sentences are written by hand.
+
 ---
 
 ## 9. Milestones and tests

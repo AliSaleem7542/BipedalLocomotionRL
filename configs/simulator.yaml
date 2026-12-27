@@ -44,3 +44,64 @@ objects:
   - {name: block_left, type: box, size: [0.02, 0.02, 0.02], mass: 0.005, pos: [1.10, 0.03]}
   - {name: block_right, type: box, size: [0.02, 0.02, 0.02], mass: 0.005, pos: [1.10, -0.03]}
   - {name: block_top, type: box, size: [0.02, 0.02, 0.02], mass: 0.005, pos: [1.10, 0.0], height: 0.04}
+
+# The side-by-side comparison: which of the controllers above, left to right, and the
+# speed asked of those that are told one.
+compare:
+  robots: [untrained, balancing, walking]
+  speed: 0.10
+
+# The guided demo. `do` is a message as the page sends it, `at` seconds into the chapter.
+# Everything that moves is live physics and the policies above; the seeds only fix the
+# starts, so that it plays the same way every time. The two rounds side by side show the
+# most frequent outcome for each robot (report/data/side_by_side.csv).
+demo:
+  - title: Hello
+    note: A small simulated robot with six motors. A neural network controls it 50 times per second.
+    seconds: 7.5
+    policy: steering
+    seed: 500000
+    actions:
+      - {at: 0.5, say: "Hello! I am a small walking robot."}
+      - {at: 3.8, say: "I learned to balance and walk by trial and error."}
+  - title: Before and after learning
+    note: Three robots get the same start and the same push. Only the two that have learned recover.
+    seconds: 8.5
+    compare: true
+    seed: 400001
+    actions:
+      - {at: 0, do: {type: push, direction: forward, force: 4.0}}
+  - title: The same strength from the side
+    note: Learning to walk cost some of the balance learned before, so the walking robot usually falls here.
+    seconds: 8.5
+    compare: true
+    seed: 400002
+    actions:
+      - {at: 0, do: {type: push, direction: left, force: 4.0}}
+  - title: Walking
+    note: No step is programmed. The network chooses every joint target, and it was rewarded for walking forward.
+    seconds: 13
+    policy: walking
+    seed: 500000
+    actions:
+      - {at: 1.0, say: "Watch my steps!"}
+      - {at: 1.5, do: {type: command, speed: 0.15}}
+  - title: Chasing the ball
+    note: It is told only the direction of the ball. Then the ball is moved, and it has to turn.
+    seconds: 25
+    policy: steering
+    speed: 0.15
+    objects: true
+    seed: 500000
+    actions:
+      - {at: 1.0, do: {type: chase, "on": true}}
+      - {at: 12.0, do: {type: ball, x: 1.95, y: 0.75}}
+  - title: Speaking
+    note: It comments on what really happens to it. The sentences are written by us, not learned.
+    seconds: 11
+    policy: steering
+    seed: 500000
+    actions:
+      - {at: 0.5, say: "I can talk, but I did not learn that."}
+      - {at: 4.0, do: {type: push, direction: forward, force: 2.0}}
+      - {at: 7.0, say: "Thank you for watching!"}

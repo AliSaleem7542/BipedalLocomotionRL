@@ -6,13 +6,13 @@ import * as THREE from "three";
 const HALF_PI = Math.PI / 2;
 
 // Adds meshes to the bodies and returns the materials used.
-export function dressRobot(bodies) {
+export function dressRobot(bodies, scarf = 0x0f8f87) {
   const paint = {
     shell: new THREE.MeshPhysicalMaterial({ color: 0xf1f2ee, roughness: 0.38, clearcoat: 0.6, clearcoatRoughness: 0.25 }),
     dark: new THREE.MeshStandardMaterial({ color: 0x26323a, roughness: 0.5, metalness: 0.3 }),
     metal: new THREE.MeshStandardMaterial({ color: 0x9aa9ad, roughness: 0.3, metalness: 0.85 }),
     beak: new THREE.MeshPhysicalMaterial({ color: 0xfa8a10, roughness: 0.45, clearcoat: 0.3 }),
-    scarf: new THREE.MeshStandardMaterial({ color: 0x0f8f87, roughness: 0.85 }),
+    scarf: new THREE.MeshStandardMaterial({ color: scarf, roughness: 0.85 }),
     eye: new THREE.MeshPhysicalMaterial({ color: 0x0b1013, roughness: 0.08, clearcoat: 1 }),
     glint: new THREE.MeshBasicMaterial({ color: 0xffffff }),
   };

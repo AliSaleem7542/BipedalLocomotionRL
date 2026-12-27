@@ -1,5 +1,6 @@
 // Connects the page to the simulation: shows its frames and sends the user's actions.
 import { RobotScene } from "./scene.js";
+import { SideBySide } from "./side_by_side.js";
 import { Speech } from "./speech.js";
 import { buildTorques, drawFeet, drawSpeed, drawTraining, trim } from "./charts.js";
 
@@ -12,6 +13,7 @@ const [setup, trained] = await Promise.all(
 const { model, policies, rates } = setup;
 const scene = new RobotScene($("scene"), model);
 const speech = new Speech($("bubble"), (on) => { scene.talking = on; });
+const sideBySide = setup.compare && new SideBySide(setup.compare, policies);
 const ballIndex = model.bodies.indexOf("football");
 const showTorques = buildTorques($("torques"), model.joints, model.torque_limits);
 
@@ -35,9 +37,10 @@ function connect() {
 function receive(frame) {
   const before = latest;
   latest = frame;
-  if (frame !== before && (!before || frame.time !== before.time || frame.goal !== before.goal)) speech.watch(before, frame, ballIndex);
+  if (frame.demo?.line && frame.demo.line.id !== before?.demo?.line?.id) speech.tell(frame.demo.line.text);
+  if (!frame.compare && !before?.compare && (!before || frame.time !== before.time || frame.goal !== before.goal)) speech.watch(before, frame, ballIndex);
   dirty = true;
-  if (!before || frame.episode !== before.episode || frame.time < before.time) {
+  if (!before || !frame.compare !== !before.compare || frame.episode !== before.episode || frame.time < before.time) {
     frames = [];
     history = [];
     playhead = frame.time;
@@ -47,6 +50,10 @@ function receive(frame) {
     const previous = frames.at(-1);
     frames.push(frame);
     if (frames.length > 60) frames.shift();
+    if (frame.compare) {
+      frame.compare.robots.forEach((r, i) => (r.push[0] || r.push[1]) && scene.others && scene.showPush(r.push, scene.others[i].arrow));
+      return;
+    }
     history.push({ time: frame.time, raw: frame.speed, command: frame.command, contact: frame.contact, speed: 0 });
     const recent = history.slice(-25);             // 0.5 s: about one full stride
     history.at(-1).speed = recent.reduce((sum, p) => sum + p.raw, 0) / recent.length;
@@ -55,7 +62,7 @@ function receive(frame) {
       if (down && !previous?.contact[side] && !frame.fall) scene.addFootprint(side, frame.poses[scene.feet[side]]);
     });
   }
-  if (frame.push[0] || frame.push[1]) scene.showPush(frame.push);
+  if (!frame.compare && (frame.push[0] || frame.push[1])) scene.showPush(frame.push);
 }
 
 let before = performance.now();
@@ -63,6 +70,7 @@ function draw(now) {
   const elapsed = Math.min((now - before) / 1000, 0.1);
   before = now;
   if (frames.length) {
+    showMode(latest);
     const target = latest.paused ? latest.time : latest.time - DELAY * latest.rate;
     if (!latest.paused) playhead += elapsed * latest.rate;
     const error = target - playhead;               // follow the simulation's clock smoothly
@@ -71,10 +79,12 @@ function draw(now) {
     while (i > 0 && frames[i - 1].time > playhead) i--;
     const b = frames[i], a = frames[Math.max(i - 1, 0)];
     const mix = b === a ? 1 : Math.min(Math.max((playhead - a.time) / (b.time - a.time), 0), 1);
-    scene.setPose(a.poses, b.poses, mix);
+    if (latest.compare) scene.setPoses(a.compare.robots, b.compare.robots, mix);
+    else scene.setPose(a.poses, b.poses, mix);
   }
   scene.render();
   speech.draw(scene.headOnScreen());
+  if (scene.comparing) sideBySide.place(scene.headsOnScreen());
   if (dirty) { dirty = false; showState(); }
   requestAnimationFrame(draw);
 }
@@ -85,8 +95,14 @@ function say(text) {
   if (text && $("message").textContent !== text) $("message").textContent = text;
 }
 
-let shownPolicy = null, readingsAt = 0;
+let otherForce = 4, shownChapter = null, shownPolicy = null, readingsAt = 0;
 function showState() {
+  $("pause").textContent = $("demo-pause").textContent = latest.paused ? "Resume" : "Pause";
+  $("pause").setAttribute("aria-pressed", latest.paused);
+  for (const b of $("rates").children) b.setAttribute("aria-checked", Number(b.dataset.rate) === latest.rate);
+  if (latest.demo) showDemo(latest.demo);
+  showCommand();
+  if (latest.compare) return say(sideBySide.show(latest.compare));
   const f = latest, policy = policies.find((p) => p.id === f.policy);
   if (f.policy !== shownPolicy) { shownPolicy = f.policy; showPolicy(policy); }
   const helped = setup.get_up && policy.gets_up;
@@ -115,9 +131,32 @@ function showState() {
   $("chase").setAttribute("aria-pressed", f.chasing);
   scene.showGoal(f.chasing ? null : f.goal);
   $("objects").setAttribute("aria-pressed", f.objects);
-  $("pause").textContent = f.paused ? "Resume" : "Pause";
-  $("pause").setAttribute("aria-pressed", f.paused);
-  for (const b of $("rates").children) b.setAttribute("aria-checked", Number(b.dataset.rate) === f.rate);
+}
+
+// One robot or the comparison; with all controls, or with only a caption for the demo.
+function showMode({ compare, demo }) {
+  if (scene.comparing === !!compare && scene.presenting === !!demo) return;
+  if (scene.presenting !== !!demo) { scene.presenting = !!demo; scene.resize(); }
+  if (!!compare !== scene.comparing) {              // at the usual 2 N nobody falls
+    [$("force").value, otherForce] = [otherForce, $("force").value];
+  }
+  scene.setComparing(!!compare);
+  speech.until = 0;
+  $("bubble").hidden = true;
+  document.body.classList.toggle("comparing", !!compare);
+  document.body.classList.toggle("presenting", !!demo);
+  $("one").setAttribute("aria-checked", !compare);
+  $("several").setAttribute("aria-checked", !!compare);
+}
+
+function showDemo({ chapter, titles, note, time, length }) {
+  if (shownChapter !== chapter) {
+    shownChapter = chapter;
+    $("demo-title").textContent = titles[chapter];
+    $("demo-note").textContent = note;
+    $("demo-step").textContent = `${chapter + 1} of ${titles.length}`;
+  }
+  $("demo-progress").style.transform = `scaleX(${time / length})`;
 }
 
 function showPolicy(policy) {
@@ -161,6 +200,8 @@ for (const p of policies) {
 }
 for (const r of rates) choice($("rates"), { rate: r }, [`${r}×`], () => send({ type: "rate", value: r }));
 
+const compare = (on) => send({ type: "compare", on });
+const demo = (on) => send({ type: "demo", on });
 const push = (direction) => send({ type: "push", direction, force: Number($("force").value) });
 const pause = () => send({ type: "pause", on: !latest?.paused });
 const reset = () => send({ type: "reset" });
@@ -183,7 +224,14 @@ $("command").max = model.max_command;
 $("force").max = model.max_push;
 $("command").oninput = () => { send({ type: "command", speed: Number($("command").value) }); showCommand(); };
 $("force").oninput = showCommand;
-$("pause").onclick = pause;
+$("pause").onclick = $("demo-pause").onclick = pause;
+$("modes").hidden = !sideBySide;
+$("demo").hidden = !setup.demo;
+$("demo").textContent = `Guided demo, ${Math.round(setup.demo)} s`;
+$("one").onclick = () => compare(false);
+$("several").onclick = () => compare(true);
+$("demo").onclick = () => demo(true);
+$("demo-stop").onclick = () => demo(false);
 $("reset").onclick = reset;
 $("follow").onclick = follow;
 $("objects").onclick = objects;
@@ -202,6 +250,9 @@ addEventListener("keydown", (event) => {
   const arrows = { ArrowUp: "forward", ArrowDown: "backward", ArrowLeft: "left", ArrowRight: "right" };
   if (arrows[event.key] && !slider) { event.preventDefault(); push(arrows[event.key]); }
   else if (event.key === " " && !button) { event.preventDefault(); pause(); }
+  else if (event.key === "g") demo(true);
+  else if (event.key === "Escape" && latest?.demo) demo(false);
+  else if (event.key === "s") compare(!latest?.compare);
   else if (event.key === "r") reset();
   else if (event.key === "f") follow();
   else if (event.key === "o") objects();
