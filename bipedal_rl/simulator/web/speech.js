@@ -10,6 +10,10 @@ const LINES = {
   chase: ["I will get that ball!"],
   kick: ["Got it!", "Kick!", "Nice shot!"],
   push: ["Hey!", "Stop pushing!"],
+  point: ["Got it!", "My point!", "I was faster!"],
+  missed: ["Oh no!", "Next one is mine!"],
+  won: ["We won!"],
+  lost: ["Good game!"],
 };
 const REST = { push: 4, kick: 6 };                 // s before the same kind of remark again
 const BALL_KICKED = 0.15;                          // m/s
@@ -79,6 +83,11 @@ export class Speech {
     if (now.fall && !before.fall) return this.say("fall");
     if (now.get_ups > before.get_ups) return this.say("up");
     if (now.episode !== before.episode || now.fall) return;
+    if (now.match) {
+      const [mine, other] = now.match.score, [mineBefore, otherBefore] = before.match.score;
+      if (mine > mineBefore) return this.say(now.match.over ? "won" : "point");
+      if (other > otherBefore) return this.say(now.match.over ? "lost" : "missed");
+    }
     if (now.chasing && !before.chasing) return this.say("chase");
     if (!now.chasing && now.goal && String(now.goal) !== String(before.goal)) return this.say("go");
     if (before.goal && !now.goal && !before.chasing && now.upright > before.upright) return this.say("arrived");

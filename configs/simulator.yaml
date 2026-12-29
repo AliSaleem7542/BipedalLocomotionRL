@@ -51,6 +51,13 @@ compare:
   robots: [untrained, balancing, walking]
   speed: 0.10
 
+# You against the robot: one physics world, the same network in both robots (it must steer).
+# levels: walking speed of the opponent in m/s. Yours always walks at 0.15.
+match:
+  policy: steering
+  points: 5
+  levels: {slower: 0.10, equal: 0.15}
+
 # The guided demo. `do` is a message as the page sends it, `at` seconds into the chapter.
 # Everything that moves is live physics and the policies above; the seeds only fix the
 # starts, so that it plays the same way every time. The two rounds side by side show the

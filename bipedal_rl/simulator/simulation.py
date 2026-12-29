@@ -46,6 +46,26 @@ class Controller:
     gets_up: bool = False      # the get-up policy helps it after a fall
 
 
+def beyond(ball, position):
+    """A point behind the ball: sent to the ball itself, a robot would stop beside it."""
+    away = ball - position
+    return tuple((ball + away / max(np.hypot(*away), 1e-6) * 0.3).tolist())
+
+
+def measured(env) -> dict:
+    """What the page shows of one robot, whoever controls it."""
+    robot, data = env.robot, env.robot.data
+    return {
+        "time": round(robot.time, 4),
+        "command": env.command,
+        "speed": round(float(robot.heading_velocity[0]), 4),
+        "tilt": round(math.degrees(robot.tilt), 2),
+        "contact": (robot.foot_forces() > env.cfg["contact_threshold"]).tolist(),
+        "torque": np.round(robot.torques, 4).tolist(),
+        "push": np.round(data.xfrc_applied[robot._torso, :2], 3).tolist(),
+    }
+
+
 class Simulation:
     def __init__(self, config: dict, controllers: dict[str, Controller], seed=0, objects=(),
                  get_up: GetUp | None = None):
@@ -199,10 +219,7 @@ class Simulation:
         if self.getting_up:
             return                                      # it is told once it stands
         if self.chasing:
-            # A point behind the ball: sent to the ball itself, it would stop beside it.
-            ball = self.robot.data.body(BALL).xpos[:2]
-            away = ball - self.robot.torso_pos[:2]
-            self.goal = tuple((ball + away / max(np.hypot(*away), 1e-6) * 0.3).tolist())
+            self.goal = beyond(self.robot.data.body(BALL).xpos[:2], self.robot.torso_pos[:2])
         if controller.steers and self.goal and self.command > 0:
             distance = np.hypot(*(np.array(self.goal) - self.robot.torso_pos[:2]))
             limit = NEAR_SPEED if distance < NEAR and not self.chasing else STEER_SPEED
@@ -227,24 +244,15 @@ class Simulation:
 
     # -- what the page draws ------------------------------------------------
     def frame(self) -> dict:
-        robot, data = self.robot, self.robot.data
+        data = self.robot.data
         poses = np.hstack([data.xpos[1:], data.xquat[1:]])
-        forward, _ = robot.heading_velocity
-        push = data.xfrc_applied[robot.model.body("torso").id, :2]
-        return {
+        return measured(self.env) | {
             "episode": self.episode,
-            "time": round(robot.time, 4),
             "poses": np.round(poses, 5).tolist(),
             "policy": self.selected,
-            "command": self.env.command,
             "wanted": self.command,
             "goal": self.goal,
             "chasing": self.chasing,
-            "speed": round(float(forward), 4),
-            "tilt": round(math.degrees(robot.tilt), 2),
-            "contact": (robot.foot_forces() > self.env.cfg["contact_threshold"]).tolist(),
-            "torque": np.round(robot.torques, 4).tolist(),
-            "push": np.round(push, 3).tolist(),
             "upright": round(self.upright, 2),
             "falls": self.falls,
             "objects": self.objects,

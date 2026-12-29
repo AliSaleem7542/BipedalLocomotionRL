@@ -1190,6 +1190,25 @@ a user could send; policies and physics run live. Fixed starts make it repeat ex
 with the most frequent outcome for each robot, one of them showing the walking robot fall. Over 30 other starts the ball
 was kicked in all 30 and the robot never fell, neither chasing (25 s) nor walking (14 s). The sentences are written by hand.
 
+### 8.17 Play against the robot (done 2026-12-29, no training)
+
+Two robots in one physics world race for the ball. The user clicks where one walks (or uses the autopilot), the other
+always goes for the ball. **The same steering network controls both.** It was not trained for this: it is told only the
+direction to its goal and does not notice the other robot. The rules are fixed code, not learned.
+
+- `robot/shared.py`: the usual model twice in one world. Only here can the robots touch each other. A robot moves in it as it does alone (tested).
+- `simulator/match.py`: the rules. First robot on its feet to touch the ball gets the point; the next ball is equally far from both. First to 5 wins. After a fall: new start nearby after 2 s. Nobody gets the ball in 40 s: it is moved.
+- `BipedEnv.step` is now split in two (before and after the physics), so that both robots share one physics step. Training and evaluation are unchanged: fixed runs of three trained policies, the get-up task, the 8-joint and the planar robot give exactly the same numbers before and after.
+
+Measured with the autopilot against the opponent (new matches, no user):
+
+| Opponent | Matches | Won by the autopilot | Falls, both robots | Median length |
+|---|---|---|---|---|
+| Equal, 0.15 m/s | 28 | 15 | 29, of which 28 soon after they touched | 52 s |
+| Slower, 0.10 m/s | 14 | 14 | 5, all soon after they touched | 39 s |
+
+So the equal match is fair, and the falls come from bumping: the policy never met another robot in training.
+
 ---
 
 ## 9. Milestones and tests

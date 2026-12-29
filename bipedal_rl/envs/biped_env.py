@@ -46,12 +46,13 @@ class BipedEnv(gym.Env):
     metadata = {"render_modes": []}
 
     def __init__(self, stage="stand", *, hip_roll=None, planar=None, config=None,
-                 robot_config=None, objects=()):
+                 robot_config=None, objects=(), robot=None):
         """`config` and `robot_config` replace the settings read from configs/.
-        `objects` are loose things on the floor (see build_model.py); the policy cannot sense them."""
+        `objects` are loose things on the floor (see build_model.py); the policy cannot sense them.
+        `robot` is used instead of a new one, for two robots in one world (robot/shared.py)."""
         self.cfg = config if config is not None else load_stage(stage)
         self._stage_cfg = self._next_cfg = self.cfg
-        self.robot = robot = Biped(
+        self.robot = robot = robot or Biped(
             robot_config if robot_config is not None
             else load_config(hip_roll=hip_roll, planar=planar), objects)
         if robot.cfg["variant"]["planar"] and self.cfg["start"]["fallen"]:
@@ -153,6 +154,12 @@ class BipedEnv(gym.Env):
         return self._obs.copy(), {"command": self.command, "lying": self._lying_on()}
 
     def step(self, action):
+        self.begin_step(action)
+        self.robot.step()
+        return self.finish_step()
+
+    def begin_step(self, action):
+        """The part of a step before the physics: pushes and motor targets."""
         if not self._running:
             raise RuntimeError("call reset() before step(): no episode is running")
         action = np.asarray(action, dtype=float)
@@ -160,11 +167,13 @@ class BipedEnv(gym.Env):
             raise ValueError(f"action must be {self.action_space.shape} finite numbers, "
                              f"got {action!r}")
         action = np.clip(action, -1.0, 1.0)
-        previous, self._action = self._action, action
+        self._previous, self._action = self._action, action
 
         self._update_push()
         self.robot.set_targets(self.robot.nominal + self._action_scale * action)
-        self.robot.step()
+
+    def finish_step(self):
+        """The part of a step after the physics: what happened, and what it is worth."""
         self._steps += 1
 
         reason = fall_reason(self.robot)
@@ -188,7 +197,7 @@ class BipedEnv(gym.Env):
             self._support_time = self._support_time + self.dt if same else 0.0
             self._contact = contact
             self._update_support(contact)
-            state = self._step_state(previous, terminated, arrived)
+            state = self._step_state(self._previous, terminated, arrived)
             if arrived:
                 self._next_target()
             terms = reward_terms(state, reward_cfg["tolerance"])

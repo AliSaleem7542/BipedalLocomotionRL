@@ -7,7 +7,7 @@ GET /api/setup      the robot's shapes, the controllers and their checkpoints
 GET /api/history    evaluations recorded while the policies were trained
 GET /ws             WebSocket: frames out (50 per second), the user's actions in
 
-It shows one robot (Simulation) or several side by side (Comparison). The guided demo
+It shows one robot (Simulation), several side by side (Comparison), or a match of two (Match). The guided demo
 only sends the same messages as a user would, at fixed moments (demo.py).
 """
 import asyncio
@@ -26,7 +26,8 @@ from ..evaluation.mirror import mirrored_controller
 from ..robot.config import without_ranges
 from .comparison import Comparison
 from .demo import Demo
-from .simulation import Controller, GetUp, Simulation
+from .match import Match
+from .simulation import BALL, Controller, GetUp, Simulation
 
 WEB = Path(__file__).parent / "web"
 MEASURED = runs.RUNS_DIR.parent / "report" / "data" / "side_by_side.csv"
@@ -123,10 +124,12 @@ def load_measured(about: list, path=MEASURED) -> dict:
 
 class Server:
     def __init__(self, simulation: Simulation, setup: dict, history: dict,
-                 comparison: Comparison | None = None, chapters=()):
+                 comparison: Comparison | None = None, chapters=(), match: Match | None = None):
         self.sim = simulation
         self.comparison = comparison
         self.comparing = False
+        self.match = match
+        self.playing = False
         self.chapters = chapters
         self.demo: Demo | None = None
         self.setup = setup
@@ -180,7 +183,7 @@ class Server:
 
     @property
     def shown(self):
-        return self.comparison if self.comparing else self.sim
+        return self.match if self.playing else self.comparison if self.comparing else self.sim
 
     def advance(self):
         """One control period (20 ms) of whatever is shown."""
@@ -222,10 +225,27 @@ class Server:
         elif kind == "compare":
             if not self.comparison:
                 raise ValueError("nothing to compare")
-            self.comparing = bool(message["on"])
+            self.comparing, self.playing = bool(message["on"]), False
             if self.comparing:
                 self.comparison.clear()
                 self.comparison.reset()
+        elif kind == "match":
+            if not self.match:
+                raise ValueError("there is no match")
+            self.playing, self.comparing = bool(message["on"]), False
+            if self.playing:
+                self.match.reset()
+        elif self.playing:
+            if kind == "go":
+                self.match.go_to(message["x"], message["y"])
+            elif kind == "chase":
+                self.match.chase(message["on"])
+            elif kind == "level":
+                self.match.set_level(message["name"])
+            elif kind == "reset":
+                self.match.reset()
+            else:
+                raise ValueError(f"{kind!r} does nothing in a match")
         elif self.comparing:
             if kind == "push":
                 self.comparison.push(message["direction"], message["force"])
@@ -257,13 +277,13 @@ class Server:
         if not self.chapters:
             raise ValueError("there is no demo")
         sim = self.sim
-        self._before = (sim.selected, sim.command, sim.objects, sim.seed, self.comparing)
+        self._before = (sim.selected, sim.command, sim.objects, sim.seed, self.comparing, self.playing)
         self.paused, self.rate = False, 1.0
         self.demo = Demo(self.chapters, self.sim.dt, self._set_scene, self._apply)
 
     def _set_scene(self, chapter: dict):
         """Every chapter begins from its own fixed start, so the demo repeats exactly."""
-        self.comparing = chapter.get("compare", False)
+        self.comparing, self.playing = chapter.get("compare", False), False
         if self.comparing:
             self.comparison.clear()
             self.comparison.seed = chapter["seed"] - 1       # its first push adds one
@@ -279,7 +299,7 @@ class Server:
         """Back to what the user had chosen before."""
         if self.demo:
             self.demo = None
-            *chosen, self.comparing = self._before
+            *chosen, self.comparing, self.playing = self._before
             self._show(*chosen)
 
     async def _socket(self, request):
@@ -336,7 +356,12 @@ def build(settings: dict | None = None, runs_dir=runs.RUNS_DIR, seed=0) -> Serve
     comparison = None
     if s := settings.get("compare"):
         comparison = Comparison(config, {name: controllers[name] for name in s["robots"]}, s["speed"], seed)
+    match = None
+    if m := settings.get("match"):
+        ball = next(o for o in settings["objects"] if o["name"] == BALL)
+        match = Match(config, controllers[m["policy"]], ball, m["levels"], m["points"], seed)
     chapters = settings.get("demo", ())
     setup = {"model": simulation.model(), "policies": about, "get_up": about_get_up, "rates": RATES,
-             "compare": s and s | {"measured": load_measured(about)}, "demo": sum(c["seconds"] for c in chapters)}
-    return Server(simulation, setup, load_history(settings["policies"], runs_dir), comparison, chapters)
+             "compare": s and s | {"measured": load_measured(about)}, "demo": sum(c["seconds"] for c in chapters),
+             "match": m}
+    return Server(simulation, setup, load_history(settings["policies"], runs_dir), comparison, chapters, match)

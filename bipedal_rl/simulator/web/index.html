@@ -17,6 +17,7 @@
   <div id="modes" role="radiogroup" aria-label="View" title="S">
     <button id="one" role="radio" aria-checked="true">One robot</button>
     <button id="several" role="radio" aria-checked="false">Side by side</button>
+    <button id="play" role="radio" aria-checked="false" title="M">Play against the robot</button>
   </div>
   <div class="when-comparing">
     <h1>Before and after learning</h1>
@@ -24,6 +25,18 @@
     <ul id="compare-list"></ul>
     <p class="quiet">Every round: same start, same push. Press a push arrow for the next one.</p>
     <p id="compare-asked" class="quiet"></p>
+  </div>
+  <div class="when-playing">
+    <h1 id="match-title"></h1>
+    <div id="score" aria-live="polite">
+      <span>You</span><span>Robot</span>
+      <b id="score-you">0</b><b id="score-rival">0</b>
+    </div>
+    <p>Touch the ball first to get the point. Then it moves to a new place, equally far from both.</p>
+    <h2 id="level-title">Speed of the other robot</h2>
+    <div id="match-levels" role="radiogroup" aria-labelledby="level-title"></div>
+    <p class="quiet">The same trained network walks both robots. It was not trained for this game: it is told only the
+      direction to its goal and does not notice the other robot. The rules are fixed, not learned.</p>
   </div>
   <h1>Who controls the robot</h1>
   <div id="policies" role="radiogroup" aria-label="Controller"></div>
@@ -58,6 +71,10 @@
 </aside>
 
 <div id="tags" class="when-comparing"></div>
+<div class="when-playing">
+  <div class="tag" id="tag-you"><b>You</b><span></span></div>
+  <div class="tag" id="tag-rival"><b>Robot</b><span></span></div>
+</div>
 <p id="bubble" aria-live="off" hidden></p>
 <p id="message" role="status" hidden></p>
 

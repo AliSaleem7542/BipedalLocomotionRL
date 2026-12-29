@@ -53,7 +53,7 @@ export class RobotScene {
     this.model = model;
     this.addRobot(model);
     this.others = null;            // the robots of the comparison, once it is opened
-    this.comparing = false;
+    this.comparing = this.playing = false;
     this.addFootprints();
     this.arrow = this.makeArrow();
     this.world.add(this.arrow);
@@ -121,6 +121,7 @@ export class RobotScene {
       this.bodies[s.body].add(mesh);
     }
     this.torso = this.bodies[model.bodies.indexOf("torso")];
+    this.ball = this.bodies[model.bodies.indexOf("football")];
     this.feet = ["left_foot", "right_foot"].map((n) => model.bodies.indexOf(n));
   }
 
@@ -180,6 +181,33 @@ export class RobotScene {
     this.resize();
   }
 
+  // -- the match: a second robot in the same world -------------------------------
+  setPlaying(on) {
+    if (on === this.playing) return;
+    this.playing = on;
+    if (!this.rival) {
+      const names = this.model.bodies.filter((name) => /^(torso|left_|right_)/.test(name));
+      const bodies = names.map(() => new THREE.Group());
+      this.world.add(...bodies);
+      dressRobot(Object.fromEntries(names.map((name, n) => [name, bodies[n]])), SCARVES[2]);
+      this.rival = { bodies, torso: bodies[names.indexOf("torso")] };
+    }
+    for (const body of [...this.bodies, ...this.rival.bodies]) body.visible = false;     // until the next pose
+    this.arrow.visible = this.goal.visible = false;
+    this.middle = null;
+    const target = this.controls.target;
+    if (on) this.oneView = [this.camera.position.clone().sub(target), target.y];
+    target.y = on ? 0.6 : this.oneView[1];
+    const from = on ? new THREE.Vector3(-13, 11.5, 10).multiplyScalar(Math.max(1, 1.5 / this.camera.aspect)) : this.oneView[0];
+    this.camera.position.copy(target).add(from);
+    [this.scene.fog.near, this.scene.fog.far] = on ? [20, 45] : [9, 32];
+    const wide = on ? 10 : 3;
+    Object.assign(this.sun.shadow.camera, { left: -wide, right: wide, top: on ? 10 : 4, bottom: on ? -10 : -2 }).updateProjectionMatrix();
+    this.controls.maxDistance = on ? 34 : 22;
+  }
+
+  setRival(a, b, mix) { move(this.rival.bodies, a, b, mix); }
+
   setPoses(a, b, mix) {
     this.others.forEach(({ bodies }, i) => move(bodies, a[i].poses, b[i].poses, mix));
   }
@@ -210,6 +238,10 @@ export class RobotScene {
       const box = this.canvas.getBoundingClientRect(), hit = new THREE.Vector3();
       ray.setFromCamera(new THREE.Vector2((e.clientX - box.left) / box.width * 2 - 1,
         1 - (e.clientY - box.top) / box.height * 2), this.camera);
+      if (this.playing && this.ball.visible) {        // the ball itself, not the floor seen behind it
+        const ball = this.ball.getWorldPosition(new THREE.Vector3());
+        if (ray.ray.distanceToPoint(ball) < 0.7) return this.onFloorClick?.(ball.x / SCALE, -ball.z / SCALE, false);
+      }
       if (ray.ray.intersectPlane(floor, hit)) this.onFloorClick?.(hit.x / SCALE, -hit.z / SCALE, e.shiftKey);
     });
   }
@@ -267,6 +299,8 @@ export class RobotScene {
     move(this.bodies, a, b, mix);
   }
 
+  playersOnScreen() { return [this.torso, this.rival.torso].map((t) => this.onScreen(this.world, t.position.x, t.position.y, 0.28)); }
+
   // Where the top of the head is on the screen, in pixels.
   headOnScreen() { return this.onScreen(this.torso, 0.01, 0, 0.115); }
 
@@ -275,7 +309,7 @@ export class RobotScene {
     return [(v.x + 1) / 2 * this.canvas.clientWidth, (1 - v.y) / 2 * this.canvas.clientHeight];
   }
 
-  render() {
+  render(elapsed) {
     // Decoration, like the rest of the look: the beak is not part of the physics.
     const open = this.talking ? 0.16 + 0.16 * Math.sin(performance.now() / 45) : 0;
     this.jaw.rotation.y += (open - this.jaw.rotation.y) * 0.4;
@@ -284,6 +318,10 @@ export class RobotScene {
       const middle = (values) => (Math.min(...values) + Math.max(...values)) / 2;
       p.set(middle(this.others.map((o) => o.torso.position.x)),
         middle(this.others.map((o) => o.group.position.y + o.torso.position.y)), 0);
+    }
+    if (this.playing) {             // the middle of the robots and the ball, moving there gently
+      p.add(this.rival.torso.position).multiplyScalar(0.5).add(this.ball.position).multiplyScalar(0.5);
+      p.copy(this.middle ? this.middle.lerp(p, 1 - Math.exp(-1.5 * elapsed)) : (this.middle = p.clone()));
     }
     this.floor.position.set(Math.round(p.x / GRID) * GRID, Math.round(p.y / GRID) * GRID, 0);
     const x = p.x * SCALE, z = -p.y * SCALE;

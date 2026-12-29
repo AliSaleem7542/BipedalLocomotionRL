@@ -53,7 +53,7 @@ svg{width:100%;height:auto;display:block}svg text{font-family:"Noto Sans","DejaV
 <tr><td><code>configs/</code></td><td>Settings in YAML: robot size, reward weights, PPO, training stages, simulator</td><td>Experiments change numbers, not code. Every difference between two runs can be read in a file</td></tr>
 <tr><td><code>configs/stages/</code></td><td>One small file per learning task, for example <code>balance</code>, <code>first_steps</code>, <code>steer</code></td><td>Each file lists only what differs from <code>env.yaml</code>, so a stage is easy to understand</td></tr>
 <tr><td><code>scripts/</code></td><td>Tools started by hand: robot viewer, speed test, diagnosis, searches, report figures</td><td>Used for studying and reporting. The trained robot does not need them</td></tr>
-<tr><td><code>tests/</code></td><td>11 files of automatic checks</td><td>A physics or reward mistake could look like "learning". Tests catch it early</td></tr>
+<tr><td><code>tests/</code></td><td>12 files of automatic checks</td><td>A physics or reward mistake could look like "learning". Tests catch it early</td></tr>
 <tr><td><code>runs/</code> **</td><td>One folder per training run: settings, networks, logs</td><td>Every result can be traced back. Mostly kept out of Git, because it is large and changes often</td></tr>
 <tr><td><code>report/</code> *</td><td>Final figures, tables, raw test data, <code>RESULTS.pdf</code></td><td>Generated from <code>runs/</code>, so it can be made again</td></tr>
 <tr><td><code>docs/</code></td><td>This guide</td><td>Explains the project to a reader</td></tr>
@@ -77,6 +77,7 @@ svg{width:100%;height:auto;display:block}svg text{font-family:"Noto Sans","DejaV
 <tr><td colspan="2"><b>robot/</b>: the body</td></tr>
 <tr><td><code>build_model.py</code></td><td>Turns <code>robot.yaml</code> into a MuJoCo model (bodies, joints, motors, contacts)</td></tr>
 <tr><td><code>biped.py</code></td><td>The <code>Biped</code> class: set motor targets, advance physics, read tilt, speeds, foot forces. The only file that handles MuJoCo's internal indices for the robot's state</td></tr>
+<tr><td><code>shared.py</code></td><td>Two robots in one physics world, for the match in the simulator</td></tr>
 <tr><td><code>config.py</code></td><td>Reads the robot file; joint order; 6-joint or 8-joint version</td></tr>
 <tr><td colspan="2"><b>envs/</b>: the learning task</td></tr>
 <tr><td><code>biped_env.py</code></td><td>The <code>BipedEnv</code> class with the standard functions <code>reset()</code> and <code>step(action)</code></td></tr>
@@ -95,7 +96,7 @@ svg{width:100%;height:auto;display:block}svg text{font-family:"Noto Sans","DejaV
 <tr><td colspan="2"><b>simulator/</b>: showing it live</td></tr>
 <tr><td><code>server.py</code></td><td>Web server; sends the robot's positions to the browser and receives the user's actions</td></tr>
 <tr><td><code>simulation.py</code></td><td>One robot and its chosen network, 50 decisions per second</td></tr>
-<tr><td><code>comparison.py</code>, <code>demo.py</code></td><td>Three robots under the same push; the guided demo</td></tr>
+<tr><td><code>comparison.py</code>, <code>demo.py</code>, <code>match.py</code></td><td>Three robots under the same push; the guided demo; the rules of "Play against the robot"</td></tr>
 <tr><td><code>web/</code></td><td>The page: 3D scene, robot look, charts, speech (JavaScript with Three.js, stored locally)</td></tr>
 <tr><td colspan="2"><b>runs.py</b>: creates, reads and safely saves run folders</td></tr>
 </tbody></table>
@@ -227,7 +228,7 @@ return observation, sum(parts.values()), terminated, truncated, info</code></pre
 <tr><td>Getting up after a fall</td><td>Not learned in three trials: 0% of 300 starts</td><td>–</td></tr></tbody></table>
 <figure><img src="images/walking_seeds.jpg" alt="Results of the three walking seeds"><figcaption>The same method with three training seeds. Slow walking works every time; fast walking, pushes and balance depend on the seed.</figcaption></figure>
 <p><b>Cost:</b> 26 training runs, 21.4 million steps and about 9.5 hours in total. Each used less than 500 MB of memory in the latest runs.</p>
-<p><b>Automatic tests:</b> <code>pytest</code> runs 301 checks (300 pass, 1 is skipped). For example, they check that the robot obeys gravity, that each reward has the right sign, that a loaded network acts exactly as the saved one, and that the mirror rule is exact.</p>
+<p><b>Automatic tests:</b> <code>pytest</code> runs 311 checks (310 pass, 1 is skipped). For example, they check that the robot obeys gravity, that each reward has the right sign, that a loaded network acts exactly as the saved one, and that the mirror rule is exact.</p>
 
 <h2>11. The live simulator</h2>
 <ol><li><b>Python</b> calculates the physics and asks the trained network for an action, 50 times per second.</li>
@@ -236,12 +237,20 @@ return observation, sum(parts.values()), terminated, truncated, info</code></pre
 <li>The user's actions (push, speed, click on the floor, ball) go back to Python, which checks that they stay within the training limits: at most 0.20 m/s and 4 N.</li></ol>
 <p><b>Side by side</b> shows the untrained, the balancing and the walking network with the same start and the same push. <b>Guided demo</b> plays a tour of about 74 s. It sends the same messages as a user would, so the movements are still live. The page works without internet and can only be opened on this computer.</p>
 
+<h3>Play against the robot</h3>
+<p>Two robots stand in one physics world and race for a ball. Whoever touches it first gets a point, and the next ball is put equally far from both. <b>The same trained network controls both robots.</b> The user chooses where one of them walks; the goal of the other is always the ball.</p>
+<ul><li><b>No new training:</b> the network only knows how to walk to a point. It was not trained for this game.</li>
+<li><b>Fixed rules:</b> points, new balls and new starts are ordinary code (<code>match.py</code>).</li>
+<li><b>Limit:</b> the robots do not notice each other. When they bump, one often falls, because this never happened in training.</li>
+<li><b>Fair:</b> with equal speed and no user, one robot won 15 and the other 13 of 28 matches.</li></ul>
+
 <h2>12. What is learned, what is not</h2>
 <table><thead><tr><th style="width:42%">Behaviour</th><th>Origin</th></tr></thead><tbody>
 <tr><td>Balancing, stepping, walking, turning</td><td><b>Learned</b> with PPO. Every motor target comes from the network</td></tr>
 <tr><td>Larger turns to the right</td><td><b>Partly:</b> learned left turn, used through the hand-written mirror rule</td></tr>
 <tr><td>Knowing where the ball or target is</td><td><b>Given</b> by the simulator. The robot has no camera</td></tr>
 <tr><td>Slowing down near the target</td><td><b>Fixed rule</b></td></tr>
+<tr><td>The match: rules and wanting the ball</td><td><b>Fixed rules.</b> Only the walking is learned</td></tr>
 <tr><td>New start after a fall</td><td><b>Fixed rule.</b> Getting up was not learned</td></tr>
 <tr><td>Speaking, look of the robot</td><td><b>Fixed</b> sentences that react to real events; decoration</td></tr></tbody></table>
 <p><b>Limits:</b> simulation only, a flat floor and one body. The network knows its exact body speed, which a real robot would have to estimate. Steering was trained with one seed only.</p>

@@ -68,9 +68,10 @@ Python runs the physics and the trained policy in real time; the browser only dr
 the robot, set the walking speed, push it, pause or slow it down. The page names the checkpoint file and hash in use.
 Click the floor and the robot walks there; Shift + click puts the football there; "Chase ball" makes the ball its goal. "Physics view" shows the simple shapes that are really simulated.
 "Side by side" shows the untrained, balancing and walking policies with the same start under the same push.
+"Play against the robot": two robots in one world; whoever touches the ball first gets the point. You choose where yours walks, the same trained network walks both.
 "Guided demo" plays a 74 s tour (hello, two pushes, walking, ball, speech); its timeline is in `configs/simulator.yaml`.
 `scripts/side_by_side.py` measures how often each robot stays up (about 3 min, no training).
-Keys: arrows push, Space pauses, R new start, F follow, O objects, C chase ball, V voice, P physics view, S side by side, G guided demo, Esc stops it, 1-5 choose the controller. Which checkpoints are offered is
+Keys: arrows push, Space pauses, R new start, F follow, O objects, C chase ball, V voice, P physics view, S side by side, M match, G guided demo, Esc stops it, 1-5 choose the controller. Which checkpoints are offered is
 set in `configs/simulator.yaml`; they must exist in `runs/`. Only this computer can open the page, and it needs no internet.
 
 ### Figures and tables for the report

@@ -1,5 +1,6 @@
 // Connects the page to the simulation: shows its frames and sends the user's actions.
 import { RobotScene } from "./scene.js";
+import { MatchPanel } from "./match.js";
 import { SideBySide } from "./side_by_side.js";
 import { Speech } from "./speech.js";
 import { buildTorques, drawFeet, drawSpeed, drawTraining, trim } from "./charts.js";
@@ -14,6 +15,7 @@ const { model, policies, rates } = setup;
 const scene = new RobotScene($("scene"), model);
 const speech = new Speech($("bubble"), (on) => { scene.talking = on; });
 const sideBySide = setup.compare && new SideBySide(setup.compare, policies);
+const matchPanel = setup.match && new MatchPanel(setup.match, (name) => send({ type: "level", name }));
 const ballIndex = model.bodies.indexOf("football");
 const showTorques = buildTorques($("torques"), model.joints, model.torque_limits);
 
@@ -40,7 +42,7 @@ function receive(frame) {
   if (frame.demo?.line && frame.demo.line.id !== before?.demo?.line?.id) speech.tell(frame.demo.line.text);
   if (!frame.compare && !before?.compare && (!before || frame.time !== before.time || frame.goal !== before.goal)) speech.watch(before, frame, ballIndex);
   dirty = true;
-  if (!before || !frame.compare !== !before.compare || frame.episode !== before.episode || frame.time < before.time) {
+  if (!before || !frame.compare !== !before.compare || !frame.match !== !before.match || frame.episode !== before.episode || frame.time < before.time) {
     frames = [];
     history = [];
     playhead = frame.time;
@@ -81,9 +83,12 @@ function draw(now) {
     const mix = b === a ? 1 : Math.min(Math.max((playhead - a.time) / (b.time - a.time), 0), 1);
     if (latest.compare) scene.setPoses(a.compare.robots, b.compare.robots, mix);
     else scene.setPose(a.poses, b.poses, mix);
+    if (latest.match) scene.setRival(a.match.rival.poses, b.match.rival.poses, mix);
   }
-  scene.render();
-  speech.draw(scene.headOnScreen());
+  scene.render(elapsed);
+  const [x, y] = scene.headOnScreen();
+  speech.draw([x, scene.playing ? y - 34 : y]);     // above the label
+  if (scene.playing) matchPanel.place(scene.playersOnScreen());
   if (scene.comparing) sideBySide.place(scene.headsOnScreen());
   if (dirty) { dirty = false; showState(); }
   requestAnimationFrame(draw);
@@ -100,13 +105,15 @@ function showState() {
   $("pause").textContent = $("demo-pause").textContent = latest.paused ? "Resume" : "Pause";
   $("pause").setAttribute("aria-pressed", latest.paused);
   for (const b of $("rates").children) b.setAttribute("aria-checked", Number(b.dataset.rate) === latest.rate);
+  $("reset").textContent = latest.match ? "New match" : "New start";
   if (latest.demo) showDemo(latest.demo);
   showCommand();
   if (latest.compare) return say(sideBySide.show(latest.compare));
-  const f = latest, policy = policies.find((p) => p.id === f.policy);
-  if (f.policy !== shownPolicy) { shownPolicy = f.policy; showPolicy(policy); }
+  const f = latest, policy = current();
+  if (policy.id !== shownPolicy) { shownPolicy = policy.id; showPolicy(policy); }
   const helped = setup.get_up && policy.gets_up;
   say(f.getting_up ? "Getting up by itself" : f.fall ? `${FALLS[f.fall] ?? "It fell"}. ${helped ? "It will get up by itself" : "New start in a moment"}.` : "");
+  if (f.match) say(matchPanel.show(f.match, f.fall));
   $("got-up").hidden = !helped;
   $("get-ups").textContent = f.get_ups;
 
@@ -127,25 +134,32 @@ function showState() {
   showCommand();
   const ball = f.objects ? (policy.steers ? "Shift + click puts the ball there. " : "Click the floor to put the ball there. ") : "";
   $("hint").textContent = `${policy.steers ? "Click the floor and the robot walks there. " : ""}${ball}Drag to turn the view.`;
+  if (f.match) $("hint").textContent = f.match.autopilot ? "Your robot goes for the ball by itself. Click to take over."
+    : "Click the ball and your robot goes for it. Click the floor and it walks there. Drag to turn the view.";
+  $("chase").textContent = f.match ? "Autopilot" : "Chase ball";
   $("chase").disabled = !(policy.steers && f.objects);
-  $("chase").setAttribute("aria-pressed", f.chasing);
+  $("chase").setAttribute("aria-pressed", f.match ? f.match.autopilot : f.chasing);
   scene.showGoal(f.chasing ? null : f.goal);
   $("objects").setAttribute("aria-pressed", f.objects);
 }
 
 // One robot or the comparison; with all controls, or with only a caption for the demo.
-function showMode({ compare, demo }) {
-  if (scene.comparing === !!compare && scene.presenting === !!demo) return;
+function showMode({ compare, match, demo }) {
+  if (scene.comparing === !!compare && scene.playing === !!match && scene.presenting === !!demo) return;
   if (scene.presenting !== !!demo) { scene.presenting = !!demo; scene.resize(); }
   if (!!compare !== scene.comparing) {              // at the usual 2 N nobody falls
     [$("force").value, otherForce] = [otherForce, $("force").value];
   }
+  if (!match) scene.setPlaying(false);
   scene.setComparing(!!compare);
+  if (match) scene.setPlaying(true);
   speech.until = 0;
   $("bubble").hidden = true;
   document.body.classList.toggle("comparing", !!compare);
   document.body.classList.toggle("presenting", !!demo);
-  $("one").setAttribute("aria-checked", !compare);
+  document.body.classList.toggle("playing", !!match);
+  $("one").setAttribute("aria-checked", !compare && !match);
+  $("play").setAttribute("aria-checked", !!match);
   $("several").setAttribute("aria-checked", !!compare);
 }
 
@@ -201,6 +215,7 @@ for (const p of policies) {
 for (const r of rates) choice($("rates"), { rate: r }, [`${r}×`], () => send({ type: "rate", value: r }));
 
 const compare = (on) => send({ type: "compare", on });
+const play = (on) => send({ type: "match", on });
 const demo = (on) => send({ type: "demo", on });
 const push = (direction) => send({ type: "push", direction, force: Number($("force").value) });
 const pause = () => send({ type: "pause", on: !latest?.paused });
@@ -210,8 +225,9 @@ const shapes = () => {
   scene.showShapes(!scene.shapesShown);
   $("shapes").setAttribute("aria-pressed", scene.shapesShown);
 };
-const chase = () => send({ type: "chase", on: !latest?.chasing });
-const steers = () => policies.find((p) => p.id === latest?.policy)?.steers;
+const chase = () => send({ type: "chase", on: !(latest?.match ? latest.match.autopilot : latest?.chasing) });
+const current = () => policies.find((p) => p.id === (latest?.match ? setup.match.policy : latest?.policy));
+const steers = () => current()?.steers;
 scene.onFloorClick = (x, y, shift) => {
   if (steers() && !shift) send({ type: "go", x, y });
   else if (latest?.objects) send({ type: "ball", x, y });
@@ -228,7 +244,9 @@ $("pause").onclick = $("demo-pause").onclick = pause;
 $("modes").hidden = !sideBySide;
 $("demo").hidden = !setup.demo;
 $("demo").textContent = `Guided demo, ${Math.round(setup.demo)} s`;
-$("one").onclick = () => compare(false);
+$("play").hidden = !matchPanel;
+$("one").onclick = () => (latest?.match ? play(false) : compare(false));
+$("play").onclick = () => play(true);
 $("several").onclick = () => compare(true);
 $("demo").onclick = () => demo(true);
 $("demo-stop").onclick = () => demo(false);
@@ -253,6 +271,7 @@ addEventListener("keydown", (event) => {
   else if (event.key === "g") demo(true);
   else if (event.key === "Escape" && latest?.demo) demo(false);
   else if (event.key === "s") compare(!latest?.compare);
+  else if (event.key === "m") play(!latest?.match);
   else if (event.key === "r") reset();
   else if (event.key === "f") follow();
   else if (event.key === "o") objects();

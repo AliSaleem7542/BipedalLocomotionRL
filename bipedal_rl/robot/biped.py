@@ -11,30 +11,34 @@ from .config import SIDES, joint_names, load_config
 
 
 class Biped:
-    def __init__(self, cfg=None, objects=()):
+    def __init__(self, cfg=None, objects=(), world=None, prefix=""):
+        """`world` (model, data) is one shared with another robot, in which the parts of
+        this one are called prefix + name (see shared.py). By default it has its own."""
         self.cfg = cfg if cfg is not None else load_config()
-        self.model = mujoco.MjModel.from_xml_string(build_xml(self.cfg, objects))
-        self.data = mujoco.MjData(self.model)
+        if world is None:
+            model = mujoco.MjModel.from_xml_string(build_xml(self.cfg, objects))
+            world = model, mujoco.MjData(model)
+        self.model, self.data = world
         m = self.model
 
         self.joint_names = joint_names(self.cfg)
         self.num_joints = len(self.joint_names)
-        joints = [m.joint(n).id for n in self.joint_names]
+        joints = [m.joint(prefix + n).id for n in self.joint_names]
         self._qpos = m.jnt_qposadr[joints]
         self._qvel = m.jnt_dofadr[joints]
-        self._act = np.array([m.actuator(n).id for n in self.joint_names])
+        self._act = np.array([m.actuator(prefix + n).id for n in self.joint_names])
         self.joint_low, self.joint_high = m.jnt_range[joints].T.copy()
         self.nominal = np.radians(
             [self.cfg["joints"][n.split("_", 1)[1]]["nominal"] for n in self.joint_names])
 
-        self._torso = m.body("torso").id
+        self._torso = m.body(f"{prefix}torso").id
         self._floor = m.geom("floor").id
-        self._feet = {m.geom(f"{s}_foot").id: i for i, s in enumerate(SIDES)}
-        self._allowed_contacts = np.zeros(m.ngeom, dtype=bool)
-        self._allowed_contacts[[self._floor, *self._feet]] = True
-        self._allowed_contacts[[m.geom(o["name"]).id for o in objects]] = True
+        self._feet = {m.geom(f"{prefix}{s}_foot").id: i for i, s in enumerate(SIDES)}
+        # On the floor may be: its feet, and whatever is not a part of this robot.
+        self._allowed_contacts = m.body_rootid[m.geom_bodyid] != self._torso
+        self._allowed_contacts[[*self._feet]] = True
         self._root_z = 1 if self.cfg["variant"]["planar"] else 2
-        self.total_mass = float(m.body_subtreemass[m.body("torso").id])
+        self.total_mass = float(m.body_subtreemass[self._torso])
         self.substeps = round(self.cfg["physics"]["control_period"] / m.opt.timestep)
 
         self.reset()
