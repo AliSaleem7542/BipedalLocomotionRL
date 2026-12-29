@@ -1197,17 +1197,25 @@ always goes for the ball. **The same steering network controls both.** It was no
 direction to its goal and does not notice the other robot. The rules are fixed code, not learned.
 
 - `robot/shared.py`: the usual model twice in one world. Only here can the robots touch each other. A robot moves in it as it does alone (tested).
-- `simulator/match.py`: the rules. First robot on its feet to touch the ball gets the point; the next ball is equally far from both. First to 5 wins. After a fall: new start nearby after 2 s. Nobody gets the ball in 40 s: it is moved.
+- `simulator/match.py`: the rules. First robot on its feet to kick the ball gets the point. First to 5 wins. After a fall: new start nearby after 2 s. Nobody gets the ball in 40 s: it is moved.
 - `BipedEnv.step` is now split in two (before and after the physics), so that both robots share one physics step. Training and evaluation are unchanged: fixed runs of three trained policies, the get-up task, the 8-joint and the planar robot give exactly the same numbers before and after.
 
 Measured with the autopilot against the opponent (new matches, no user):
 
 | Opponent | Matches | Won by the autopilot | Falls, both robots | Median length |
 |---|---|---|---|---|
-| Equal, 0.15 m/s | 28 | 15 | 29, of which 28 soon after they touched | 52 s |
-| Slower, 0.10 m/s | 14 | 14 | 5, all soon after they touched | 39 s |
+| Equal, 0.15 m/s | 32 | 18 | 76 (2.4 per match) | 54 s |
+| Slower, 0.10 m/s | 16 | 16 | 4 | 45 s |
 
-So the equal match is fair, and the falls come from bumping: the policy never met another robot in training.
+The falls come mostly from bumping: the policy never met another robot in training.
+
+**The ball rolls by physics (changed 2026-12-29).** In the first version it was put in a new place after each point.
+Now it is only moved if nobody gets it in 40 s. What the measurements led to:
+
+- On the usual floor a touched ball rolled 8 to 14 m in 60 s. In the match its rolling friction is higher, like short grass: at 0.4 m/s it rolls 0.8 m.
+- The first to kick stayed nearest and won 5:0 in 8 of 10 matches. So the kicker waits until the other robot is as near to the ball (at most 8 s).
+- The other robot then walked into the waiting one: about 4 falls per match. Now its target leads around a robot that stands in the way. If both give way while walking, they block each other, so only a standing robot is avoided.
+- The robot that starts on the left won 37 of 48 matches, and 36 of 48 with the players swapped. The sides are now drawn by lot. **The advantage of the left side itself remains.**
 
 ---
 

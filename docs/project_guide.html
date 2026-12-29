@@ -228,7 +228,7 @@ return observation, sum(parts.values()), terminated, truncated, info</code></pre
 <tr><td>Getting up after a fall</td><td>Not learned in three trials: 0% of 300 starts</td><td>–</td></tr></tbody></table>
 <figure><img src="images/walking_seeds.jpg" alt="Results of the three walking seeds"><figcaption>The same method with three training seeds. Slow walking works every time; fast walking, pushes and balance depend on the seed.</figcaption></figure>
 <p><b>Cost:</b> 26 training runs, 21.4 million steps and about 9.5 hours in total. Each used less than 500 MB of memory in the latest runs.</p>
-<p><b>Automatic tests:</b> <code>pytest</code> runs 311 checks (310 pass, 1 is skipped). For example, they check that the robot obeys gravity, that each reward has the right sign, that a loaded network acts exactly as the saved one, and that the mirror rule is exact.</p>
+<p><b>Automatic tests:</b> <code>pytest</code> runs 317 checks (316 pass, 1 is skipped). For example, they check that the robot obeys gravity, that each reward has the right sign, that a loaded network acts exactly as the saved one, and that the mirror rule is exact.</p>
 
 <h2>11. The live simulator</h2>
 <ol><li><b>Python</b> calculates the physics and asks the trained network for an action, 50 times per second.</li>
@@ -238,11 +238,11 @@ return observation, sum(parts.values()), terminated, truncated, info</code></pre
 <p><b>Side by side</b> shows the untrained, the balancing and the walking network with the same start and the same push. <b>Guided demo</b> plays a tour of about 74 s. It sends the same messages as a user would, so the movements are still live. The page works without internet and can only be opened on this computer.</p>
 
 <h3>Play against the robot</h3>
-<p>Two robots stand in one physics world and race for a ball. Whoever touches it first gets a point, and the next ball is put equally far from both. <b>The same trained network controls both robots.</b> The user chooses where one of them walks; the goal of the other is always the ball.</p>
+<p>Two robots stand in one physics world and race for a ball. Whoever kicks it first gets a point. The ball then rolls on by physics, slowed like on short grass. <b>The same trained network controls both robots.</b> The user chooses where one of them walks; the goal of the other is always the ball.</p>
 <ul><li><b>No new training:</b> the network only knows how to walk to a point. It was not trained for this game.</li>
-<li><b>Fixed rules:</b> points, new balls and new starts are ordinary code (<code>match.py</code>).</li>
-<li><b>Limit:</b> the robots do not notice each other. When they bump, one often falls, because this never happened in training.</li>
-<li><b>Fair:</b> with equal speed and no user, one robot won 15 and the other 13 of 28 matches.</li></ul>
+<li><b>Fixed rules:</b> points, waiting and new starts are ordinary code (<code>match.py</code>). Whoever kicked the ball waits until the other robot is as near to it. Without this, the first to kick nearly always won.</li>
+<li><b>Limit:</b> the network does not notice the other robot. A fixed rule leads around a robot that stands still, but when both walk they can bump and fall, because this never happened in training.</li>
+<li><b>Fair:</b> with equal speed and no user, one robot won 18 and the other 14 of 32 matches. The left starting place is better, so the sides are drawn by lot.</li></ul>
 
 <h2>12. What is learned, what is not</h2>
 <table><thead><tr><th style="width:42%">Behaviour</th><th>Origin</th></tr></thead><tbody>

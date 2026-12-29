@@ -4,8 +4,9 @@ Two robots share one physics world and can bump into each other. The same traine
 network controls both; it was not trained for this game and only knows how to walk to a
 point. The user chooses the points for one robot, the ball is always the point of the other.
 
-The rules (fixed, not learned): the first robot on its feet to touch the ball gets a point,
-then the ball is put equally far from both. After a fall a robot gets a new start nearby.
+The rules (fixed, not learned): the first robot on its feet to kick the ball gets a point.
+The ball rolls on by physics alone. Who kicked it waits until the other robot is as near to
+the ball, then both race again. After a fall a robot gets a new start nearby.
 """
 import math
 
@@ -22,7 +23,22 @@ APART = 0.6                 # m between the robots at the beginning
 BALL_AWAY = (0.6, 1.0)      # m from each robot to a new ball
 ON_BALL = 0.1               # m; a click this near to the ball means the ball
 BALL_SECONDS = 40.0         # if nobody gets it, it is put somewhere else
+ROLLING = 0.0015            # m; slows the ball like short grass (on the usual floor it rolls for metres)
+NEW_KICK = 1.0              # s without a touch, then the next touch is a new kick
+PASS = 0.25                 # m to the side when walking around the other robot
+WAIT_SECONDS = 8.0          # the longest wait after a kick
 CLEAR = 0.3                 # m from the other robot and the ball to a new start
+
+
+def around(goal, position, ball, other):
+    """`goal`, or a point beside the `other` robot if that stands in the way to the ball."""
+    way, to_other = ball - position, other - position
+    distance = max(np.hypot(*way), 1e-6)
+    left = np.array([-way[1], way[0]]) / distance
+    ahead, beside = to_other @ way / distance, to_other @ left
+    if not 0 < ahead < distance or abs(beside) >= PASS:
+        return goal
+    return tuple((other - left * math.copysign(PASS, beside)).tolist())
 
 
 class Player:
@@ -54,6 +70,7 @@ class Match:
         self.model, self.data = self.you.robot.model, self.you.robot.data
         self.dt = self.you.env.dt
         self._ball_geom, self._ball = self.model.geom(BALL).id, self.data.joint(BALL)
+        self.model.geom_friction[self._ball_geom, 2] = ROLLING
         roots = self.model.body_rootid[self.model.geom_bodyid]
         self._owner = np.select([roots == p.robot._torso for p in self.players], [0, 1], -1)
         self.seed, self.episode = seed, 0
@@ -98,12 +115,13 @@ class Match:
         self.rng = np.random.default_rng(self.seed)
         for p in self.players:
             p.score = p.falls = 0
+        self.sides = self.rng.permutation([0.5, -0.5])  # by lot: who starts on the left wins more often
         self._line_up()
 
     def _line_up(self):
         mujoco.mj_resetData(self.model, self.data)
-        for i, p in enumerate(self.players):
-            p.start((0.0, APART * (0.5 - i), 0.0), seed=2 * self.seed + i)
+        for i, (p, side) in enumerate(zip(self.players, self.sides)):
+            p.start((0.0, APART * side, 0.0), seed=2 * self.seed + i)
         self.episode += 1
         self._new_ball()
 
@@ -121,9 +139,27 @@ class Match:
         self._ball.qpos[:] = *point, self.model.geom_size[self._ball_geom, 0], 1, 0, 0, 0
         self._ball.qvel[:] = 0
         mujoco.mj_forward(self.model, self.data)
-        self.ball_seconds = 0.0
+        self._next_ball()
+        self.untouched = NEW_KICK                       # the first touch counts
+
+    def _next_ball(self, kicker=None):
+        """The race for the ball begins again, wherever it is."""
+        self.ball_seconds, self.waiting = 0.0, kicker
         if self.you.goal == "ball":
             self.you.goal = None                        # you have to go for each ball yourself
+
+    def _touched_by(self, players):
+        """Count a kick, and decide how long the kicker waits."""
+        kick = self.untouched >= NEW_KICK
+        self.untouched = 0.0 if players else self.untouched + self.dt
+        if kick and len(players) == 1:
+            players[0].score += 1
+            self._next_ball(kicker=players[0])
+        elif self.waiting:
+            other = self.rival if self.waiting is self.you else self.you
+            mine, theirs = (np.hypot(*(self.ball - p.position)) for p in (self.waiting, other))
+            if theirs <= mine or self.ball_seconds >= WAIT_SECONDS:
+                self.waiting = None
 
     def _new_start(self, player):
         """On its feet again near where it fell, facing the ball."""
@@ -172,10 +208,8 @@ class Match:
             self._line_up()
         elif not self.over:
             self.ball_seconds += self.dt
-            first = [p for p in touched if not p.fall]
-            if len(first) == 1:
-                first[0].score += 1
-            if (first or self.ball_seconds >= BALL_SECONDS) and not self.over:
+            self._touched_by([p for p in touched if not p.fall])
+            if self.ball_seconds >= BALL_SECONDS:
                 self._new_ball()
 
     def _touching(self) -> set:
@@ -187,8 +221,13 @@ class Match:
     def _instruct(self, p):
         """Tell the network where to go: the same two numbers and speed as in training."""
         for_ball = not self.over and (p.chasing or p.goal == "ball")
-        goal = beyond(self.ball, p.position) if for_ball else p.goal
-        if goal is None or self.over:
+        goal = p.goal
+        if for_ball:
+            other = self.rival if p is self.you else self.you
+            goal = beyond(self.ball, p.position)
+            if other.fall or other.env.command == 0:    # two that both give way would block each other
+                goal = around(goal, p.position, self.ball, other.position)
+        if goal is None or self.over or p is self.waiting:
             p.env.target, p.env.command = None, 0.0
             return
         near = np.hypot(*(np.array(goal) - p.position)) < NEAR and not for_ball
@@ -215,6 +254,7 @@ class Match:
             "match": {
                 "score": [you.score, rival.score], "points": self.points, "over": self.over,
                 "level": self.level, "autopilot": you.chasing,
+                "waiting": self.waiting is you,
                 "rival": {"poses": poses[rival.robot._torso:].tolist(), "fall": rival.fall, "falls": rival.falls},
             },
         }

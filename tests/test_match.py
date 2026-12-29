@@ -11,7 +11,7 @@ from bipedal_rl.evaluation.evaluate import zero_controller
 from bipedal_rl.robot import Biped, load_config
 from bipedal_rl.robot.shared import two_robots
 from bipedal_rl.simulator.comparison import Comparison
-from bipedal_rl.simulator.match import BALL_SECONDS, CLEAR, FALLEN_SECONDS, Match
+from bipedal_rl.simulator.match import BALL_SECONDS, CLEAR, FALLEN_SECONDS, PASS, WAIT_SECONDS, Match, around
 from bipedal_rl.simulator.server import Server
 from bipedal_rl.simulator.simulation import Controller, Simulation
 
@@ -112,6 +112,69 @@ def test_the_first_touch_scores_and_the_match_ends(match):
     match.reset()
     assert not match.over and match.rival.score == 0
     json.dumps(match.frame(), allow_nan=False)
+
+
+def test_a_kicked_ball_rolls_on_and_stops(match):
+    match._put_ball([3.0, 3.0])
+    match._ball.qvel[0], match._ball.qvel[4] = 0.6, 0.6 / 0.035
+    places = [match.ball]
+    for _ in range(500):
+        match.step()
+        places.append(match.ball)
+    steps = np.hypot(*np.diff(places, axis=0).T)
+    assert steps.max() < 0.02                                        # it never jumps
+    assert 0.3 < places[-1][0] - 3.0 < 2.5 and steps[-1] < 1e-3
+
+
+def test_one_kick_is_one_point_and_the_kicker_waits(match):
+    match.points = 9
+    match.chase(True)
+    match._put_ball([2.0, 0.0])
+    where = match.ball
+    match._touched_by([match.you])
+    assert match.you.score == 1 and match.waiting is match.you
+    np.testing.assert_array_equal(match.ball, where)                 # the rule does not move the ball
+    match._touched_by([match.you])                                   # still the same kick
+    assert match.you.score == 1
+    match._put_ball(match.you.position + [0.3, 0.0])
+    match.waiting = match.you
+    match.step()
+    assert match.waiting is match.you and match.you.env.command == 0 and match.rival.env.command > 0
+    match._put_ball(match.rival.position + [0.2, 0.0])
+    match.waiting = match.you
+    match.step()
+    assert match.waiting is None                                     # the other one is nearer now
+    match.step()
+    assert match.you.env.command > 0
+
+
+def test_the_wait_ends_even_if_the_other_robot_never_comes(match):
+    match._put_ball(match.rival.position + [0.3, 0.0])
+    match.waiting = match.rival
+    match.ball_seconds = WAIT_SECONDS
+    match.step()
+    assert match.waiting is None
+
+
+def test_touching_at_the_same_moment_gives_nobody_a_point(match):
+    match._touched_by([match.you, match.rival])
+    assert match.you.score == match.rival.score == 0
+
+
+def test_the_way_leads_around_a_robot_that_stands_in_it():
+    here, ball, goal = np.zeros(2), np.array([1.0, 0.0]), (1.3, 0.0)
+    assert around(goal, here, ball, np.array([0.5, 0.05])) == pytest.approx((0.5, 0.05 - PASS))
+    assert around(goal, here, ball, np.array([0.5, -0.05])) == pytest.approx((0.5, -0.05 + PASS))
+    for elsewhere in ([0.5, 0.4], [-0.5, 0.0], [1.2, 0.0]):
+        assert around(goal, here, ball, np.array(elsewhere)) == goal
+
+
+def test_the_sides_are_drawn_by_lot(match):
+    left = 0
+    for _ in range(40):
+        match.reset()
+        left += match.you.position[1] > match.rival.position[1]
+    assert 8 < left < 32
 
 
 def test_a_fallen_robot_cannot_score_and_gets_a_new_start_nearby(match):

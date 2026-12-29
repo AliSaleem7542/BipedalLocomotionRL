@@ -17,13 +17,14 @@ export class MatchPanel {
   }
 
   // Returns the message for the top of the page.
-  show({ score, over, level, rival }, yourFall) {
+  show({ score, over, level, rival, waiting }, yourFall) {
     $("score-you").textContent = score[0];
     $("score-rival").textContent = score[1];
     for (const b of this.levels) b.setAttribute("aria-checked", b.dataset.level === level);
     state($("tag-you"), yourFall);
     state($("tag-rival"), rival.fall);
-    if (!over) return yourFall ? "Your robot fell. New start in a moment." : "";
+    if (!over && yourFall) return "Your robot fell. New start in a moment.";
+    if (!over) return waiting ? "Your point! Your robot waits until the other one is as near to the ball." : "";
     return `${score[0] > score[1] ? "You win" : "The robot wins"} ${Math.max(...score)} : ${Math.min(...score)}. Press R for a new match.`;
   }
 

@@ -198,7 +198,7 @@ export class RobotScene {
     const target = this.controls.target;
     if (on) this.oneView = [this.camera.position.clone().sub(target), target.y];
     target.y = on ? 0.6 : this.oneView[1];
-    const from = on ? new THREE.Vector3(-13, 11.5, 10).multiplyScalar(Math.max(1, 1.5 / this.camera.aspect)) : this.oneView[0];
+    const from = on ? new THREE.Vector3(-15.5, 13.7, 12).multiplyScalar(Math.max(1, 1.5 / this.camera.aspect)) : this.oneView[0];
     this.camera.position.copy(target).add(from);
     [this.scene.fog.near, this.scene.fog.far] = on ? [20, 45] : [9, 32];
     const wide = on ? 10 : 3;
