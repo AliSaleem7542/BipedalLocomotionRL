@@ -105,3 +105,6 @@ PPO settings are in `configs/ppo.yaml`. Each run folder keeps its own copy of al
 Robot dimensions, motors, colours and the `hip_roll` / `planar` switches are in `configs/robot.yaml`.
 Reward weights, commands, pushes and episode length are in `configs/env.yaml`, with per-stage changes in `configs/stages/`.
 The observation and action layout is documented at the top of `bipedal_rl/envs/biped_env.py`.
+
+
+We have a limitation of harware but in future we will try to implement it on real hardware
